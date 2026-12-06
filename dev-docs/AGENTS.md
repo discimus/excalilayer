@@ -25,11 +25,6 @@ Docusaurus documentation site: user docs, API docs, and codebase notes.
 - `yarn test:other` at the repo root uses Prettier for `md`, not `mdx`. Do not assume `.mdx` files are auto-formatted; match the surrounding style. Running a Markdown formatter on MDX can reflow prose and create noisy diffs.
 - Keep one sentence per line only if the file already follows that style.
 
-## Deployment
-
-- `deploy-pages.yml` builds the docs with `DOCUSAURUS_URL` and `DOCUSAURUS_BASE_URL` from `actions/configure-pages`. The config keeps `https://docs.excalidraw.com` and `/` as defaults for local/Vercel builds.
-- Pages must be enabled in repository settings with source "GitHub Actions".
-
 ## Verify
 
 ```sh

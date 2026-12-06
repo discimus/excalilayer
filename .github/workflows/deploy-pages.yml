@@ -5,7 +5,14 @@ on:
     branches:
       - master
     paths:
-      - "dev-docs/**"
+      - "excalidraw-app/**"
+      - "packages/**"
+      - "public/**"
+      - "scripts/**"
+      - "package.json"
+      - "yarn.lock"
+      - "tsconfig.json"
+      - ".env.production"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -30,7 +37,7 @@ jobs:
         with:
           node-version: 20.x
           cache: yarn
-          cache-dependency-path: dev-docs/yarn.lock
+          cache-dependency-path: yarn.lock
 
       # Pages must already be enabled in Settings -> Pages with
       # "Source: GitHub Actions". `enablement: true` requires a separate
@@ -40,20 +47,22 @@ jobs:
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
       - name: Install dependencies
-        working-directory: dev-docs
         run: yarn install --frozen-lockfile
 
       - name: Build
-        working-directory: dev-docs
         env:
-          DOCUSAURUS_URL: ${{ steps.pages.outputs.origin }}
-          DOCUSAURUS_BASE_URL: ${{ steps.pages.outputs.base_path }}/
-        run: yarn build
+          VITE_APP_BASE: ${{ steps.pages.outputs.base_path }}/
+          VITE_APP_DISABLE_PWA: "true"
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: yarn build:app
+
+      - name: Add SPA fallback
+        run: cp excalidraw-app/build/index.html excalidraw-app/build/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: dev-docs/build
+          path: excalidraw-app/build
 
   deploy:
     environment:

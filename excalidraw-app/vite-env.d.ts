@@ -32,6 +32,12 @@ interface ImportMetaEnv {
   // Enable PWA in dev server
   VITE_APP_ENABLE_PWA: string;
 
+  // Disable PWA/service worker generation (used for static Pages deploy)
+  VITE_APP_DISABLE_PWA: string;
+
+  // Public base path (e.g. /excalilayer/). Defaults to "/".
+  VITE_APP_BASE: string;
+
   VITE_APP_PLUS_LP: string;
 
   VITE_APP_PLUS_APP: string;

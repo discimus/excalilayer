@@ -189,6 +189,8 @@ window.addEventListener(
 
 let isSelfEmbedding = false;
 
+const appBaseUrl = `${window.location.origin}${import.meta.env.BASE_URL}`;
+
 if (window.self !== window.top) {
   try {
     const parentUrl = new URL(document.referrer);
@@ -282,7 +284,7 @@ const initializeScene = async (opts: {
       }
       scene.scrollToContent = true;
       if (!roomLinkData) {
-        window.history.replaceState({}, APP_NAME, window.location.origin);
+        window.history.replaceState({}, APP_NAME, appBaseUrl);
       }
     } else {
       // https://github.com/excalidraw/excalidraw/issues/1919
@@ -299,10 +301,10 @@ const initializeScene = async (opts: {
       }
 
       roomLinkData = null;
-      window.history.replaceState({}, APP_NAME, window.location.origin);
+      window.history.replaceState({}, APP_NAME, appBaseUrl);
     }
   } else if (externalUrlMatch) {
-    window.history.replaceState({}, APP_NAME, window.location.origin);
+    window.history.replaceState({}, APP_NAME, appBaseUrl);
 
     const url = externalUrlMatch[1];
     try {
@@ -1303,7 +1305,8 @@ const ExcalidrawWrapper = () => {
 
 const ExcalidrawApp = () => {
   const isCloudExportWindow =
-    window.location.pathname === "/excalidraw-plus-export";
+    window.location.pathname ===
+    `${import.meta.env.BASE_URL}excalidraw-plus-export`;
   if (isCloudExportWindow) {
     return <ExcalidrawPlusIframeExport />;
   }

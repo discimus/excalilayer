@@ -32,6 +32,7 @@ The full web app that consumes `@excalidraw/excalidraw`: persistence, collaborat
 - `yarn build:app` enables `VITE_APP_ENABLE_TRACKING=true`.
 - `yarn build:app:docker` disables Sentry and does not enable event tracking.
 - `.env.production` is the production baseline; Vite loads mode-specific files.
+- The GitHub Pages build sets `VITE_APP_BASE` from `configure-pages` and `VITE_APP_DISABLE_PWA=true`. Keep app URLs base-aware via `import.meta.env.BASE_URL`.
 
 ## Analytics, Sentry, and privacy
 
