@@ -1,8 +1,6 @@
 name: Auto release excalidraw next
 on:
-  push:
-    branches:
-      - release
+  workflow_dispatch:
 
 jobs:
   Auto-release-excalidraw-next:

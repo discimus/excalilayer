@@ -1,9 +1,7 @@
 name: Build locales coverage
 
 on:
-  push:
-    branches:
-      - l10n_master
+  workflow_dispatch:
 
 jobs:
   locales:

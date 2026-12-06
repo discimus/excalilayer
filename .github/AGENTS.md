@@ -15,10 +15,12 @@ GitHub Actions workflows, CI checks, releases, Docker publishing, and repository
 | `build-docker.yml`, `publish-docker.yml` | Docker images |
 | `autorelease-excalidraw.yml` | release flow |
 | `locales-coverage.yml` | translation coverage |
+| `deploy-pages.yml` | docs deploy to GitHub Pages on push to `master` under `dev-docs/**`, or manual |
 | `semantic-pr-title.yml`, `cancel.yml` | PR hygiene |
 
 ## Rules
 
+- **Fork policy:** do not add `push` triggers to workflows except the docs-only `deploy-pages.yml`. Test/build/release/locale workflows are `workflow_dispatch` only; `cancel.yml` is PR-only. Restore any other push trigger only with explicit approval.
 - Use Node 20.x in CI to match current workflow behavior.
 - Run the same commands locally before changing a workflow: `yarn test:typecheck`, `yarn test:code`, `yarn test:other`, `yarn test:app --watch=false`.
 - Do not weaken required checks or make failures non-blocking without an explicit request.

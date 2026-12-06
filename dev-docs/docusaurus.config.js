@@ -6,13 +6,16 @@
 
 process.env.IS_PREACT = "false";
 
+const siteUrl = process.env.DOCUSAURUS_URL || "https://docs.excalidraw.com";
+const siteBaseUrl = process.env.DOCUSAURUS_BASE_URL || "/";
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Excalidraw developer docs",
   tagline:
     "For Excalidraw contributors or those integrating the Excalidraw editor",
-  url: "https://docs.excalidraw.com",
-  baseUrl: "/",
+  url: siteUrl,
+  baseUrl: siteBaseUrl,
   onBrokenLinks: "throw",
   onBrokenMarkdownLinks: "warn",
   favicon: "img/favicon.png",

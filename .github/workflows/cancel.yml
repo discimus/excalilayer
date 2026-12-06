@@ -1,9 +1,6 @@
 name: Cancel previous runs
 
 on:
-  push:
-    branches:
-      - release
   pull_request:
 
 jobs:
