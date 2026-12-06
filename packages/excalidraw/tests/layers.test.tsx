@@ -164,6 +164,7 @@ describe("layers", () => {
       '[aria-label="Delete layer"]',
     );
     expect(deleteButton).not.toBeNull();
+    expect(deleteButton!.querySelector("svg")).not.toBeNull();
 
     act(() => {
       deleteButton!.click();

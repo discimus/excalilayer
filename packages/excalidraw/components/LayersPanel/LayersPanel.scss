@@ -112,15 +112,23 @@
 
   .layers-panel__actions {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 1px;
     opacity: 0;
+    pointer-events: none;
     transition: opacity 0.1s ease;
+  }
 
-    .layers-panel__row:hover &,
-    .layers-panel__row--active & {
-      opacity: 1;
-    }
+  // NOTE: keep these selectors at this level. Nesting them inside
+  // `.layers-panel__actions` with `&` produces
+  // `.layers-panel__row:hover .excalidraw .layers-panel__actions`, which never
+  // matches and leaves the actions permanently invisible.
+  .layers-panel__row:hover .layers-panel__actions,
+  .layers-panel__row--active .layers-panel__actions,
+  .layers-panel__row:focus-within .layers-panel__actions {
+    opacity: 1;
+    pointer-events: auto;
   }
 
   .layers-panel__icon-button {
