@@ -56,6 +56,7 @@ import type {
   ExcalidrawElbowArrowElement,
   ExcalidrawLineElement,
   ExcalidrawStickyNoteElement,
+  ExcalidrawLayerElement,
 } from "./types";
 
 export type ElementConstructorOpts = MarkOptional<
@@ -82,6 +83,7 @@ export type ElementConstructorOpts = MarkOptional<
   | "opacity"
   | "customData"
   | "created"
+  | "layerId"
 >;
 
 const _newElementBase = <T extends ExcalidrawElement>(
@@ -101,6 +103,7 @@ const _newElementBase = <T extends ExcalidrawElement>(
     angle = 0 as Radians,
     groupIds = [],
     frameId = null,
+    layerId,
     index = null,
     roundness = null,
     boundElements = null,
@@ -154,6 +157,7 @@ const _newElementBase = <T extends ExcalidrawElement>(
     opacity,
     groupIds,
     frameId,
+    ...(layerId != null ? { layerId } : {}),
     index,
     roundness,
     seed: rest.seed ?? randomInteger(),
@@ -292,6 +296,37 @@ export const newMagicFrameElement = (
   );
 
   return frameElement;
+};
+
+/**
+ * Creates a layer marker. Layer markers have no geometry and are never
+ * rendered; they only exist to store layer metadata and to delimit the layer's
+ * contiguous z-order block.
+ */
+export const newLayerElement = (
+  opts: {
+    name?: string | null;
+    visible?: boolean;
+    opacity?: number;
+    blendMode?: ExcalidrawLayerElement["blendMode"];
+    x?: number;
+    y?: number;
+  } & Omit<ElementConstructorOpts, "x" | "y"> = {},
+): NonDeleted<ExcalidrawLayerElement> => {
+  return {
+    ..._newElementBase<ExcalidrawLayerElement>("layer", {
+      ...opts,
+      x: opts.x ?? 0,
+      y: opts.y ?? 0,
+      width: 0,
+      height: 0,
+    }),
+    type: "layer",
+    name: opts.name ?? null,
+    visible: opts.visible ?? true,
+    opacity: opts.opacity ?? 1,
+    blendMode: opts.blendMode ?? "source-over",
+  } as unknown as NonDeleted<ExcalidrawLayerElement>;
 };
 
 /**

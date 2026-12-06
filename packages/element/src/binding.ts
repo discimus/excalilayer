@@ -45,6 +45,7 @@ import {
   type Heading,
 } from "./heading";
 import { LinearElementEditor } from "./linearElementEditor";
+import { filterInteractableElements } from "./layer";
 import { mutateElement } from "./mutateElement";
 import { getBoundTextElement, handleBindTextResize } from "./textElement";
 import {
@@ -169,7 +170,10 @@ export const bindOrUnbindBindingElement = (
     scenePointerX,
     scenePointerY,
     scene.getNonDeletedElementsMap(),
-    scene.getNonDeletedElements(),
+    filterInteractableElements(
+      scene.getNonDeletedElements(),
+      scene.getNonDeletedElementsMap(),
+    ),
     appState,
     {
       ...opts,
@@ -1472,7 +1476,10 @@ const updateArrowBindings = (
         point[0],
         point[1],
         elementsMap,
-        scene.getNonDeletedElements(),
+        filterInteractableElements(
+          scene.getNonDeletedElements(),
+          scene.getNonDeletedElementsMap(),
+        ),
         appState,
       );
     if (

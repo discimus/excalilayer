@@ -1005,6 +1005,9 @@ const _generateElementShape = (
       // `element.canvas` on rerenders
       return shape;
     }
+    case "layer": {
+      return null;
+    }
     default: {
       assertNever(
         element,
@@ -1100,6 +1103,8 @@ export const getElementShape = <Point extends GlobalPoint | LocalPoint>(
     case "text":
     case "selection":
       return getPolygonShape(element);
+    case "layer":
+      return getPolygonShape(element as any);
     case "arrow":
     case "line": {
       const roughShape = ShapeCache.generateElementShape(element, null)[0];

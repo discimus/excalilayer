@@ -17,6 +17,7 @@ import { getCommonBounds, getElementBounds } from "./bounds";
 import {
   isArrowElement,
   isFreeDrawElement,
+  isLayerElement,
   isLinearElement,
 } from "./typeChecks";
 
@@ -61,6 +62,11 @@ export const INVISIBLY_SMALL_ELEMENT_SIZE = 0.1;
 export const isInvisiblySmallElement = (
   element: ExcalidrawElement,
 ): boolean => {
+  // Layer markers have no geometry by design and must be persisted/synced.
+  if (isLayerElement(element)) {
+    return false;
+  }
+
   if (isLinearElement(element) || isFreeDrawElement(element)) {
     return (
       element.points.length < 2 ||

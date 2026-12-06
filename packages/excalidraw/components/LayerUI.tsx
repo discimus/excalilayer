@@ -4,9 +4,11 @@ import React from "react";
 import {
   CLASSES,
   DEFAULT_SIDEBAR,
+  LAYERS_SIDEBAR_TAB,
   TOOL_TYPE,
   arrayToMap,
   capitalizeString,
+  getFeatureFlag,
   isShallowEqual,
 } from "@excalidraw/common";
 
@@ -46,8 +48,9 @@ import MainMenu from "./main-menu/MainMenu";
 import { ActiveConfirmDialog } from "./ActiveConfirmDialog";
 import { useAppProps, useEditorInterface, useStylesPanelMode } from "./App";
 import { OverwriteConfirmDialog } from "./OverwriteConfirm/OverwriteConfirm";
-import { sidebarRightIcon } from "./icons";
+import { sidebarRightIcon, layersIcon } from "./icons";
 import { DefaultSidebar } from "./DefaultSidebar";
+import { Sidebar } from "./Sidebar/Sidebar";
 import { TTDDialog } from "./TTDDialog/TTDDialog";
 import { Stats } from "./Stats";
 import ElementLinkDialog from "./ElementLinkDialog";
@@ -422,7 +425,17 @@ const LayerUI = ({
               // hide button when sidebar docked
               (!isSidebarDocked ||
                 appState.openSidebar?.name !== DEFAULT_SIDEBAR.name) && (
-                <tunnels.DefaultSidebarTriggerTunnel.Out />
+                <>
+                  <tunnels.DefaultSidebarTriggerTunnel.Out />
+                  {getFeatureFlag("LAYERS") && (
+                    <Sidebar.Trigger
+                      name={DEFAULT_SIDEBAR.name}
+                      tab={LAYERS_SIDEBAR_TAB}
+                      icon={layersIcon}
+                      title={t("layers.title")}
+                    />
+                  )}
+                </>
               )}
             {shouldShowStats && (
               <Stats

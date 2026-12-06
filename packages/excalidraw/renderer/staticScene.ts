@@ -11,8 +11,11 @@ import { getBoundTextElement } from "@excalidraw/element";
 import {
   isEmbeddableElement,
   isIframeLikeElement,
+  isLayerElement,
   isTextElement,
 } from "@excalidraw/element";
+import { getLayerMarker } from "@excalidraw/element";
+import rough from "roughjs/bin/rough";
 import {
   elementOverlapsWithFrame,
   getTargetFrame,
@@ -33,6 +36,7 @@ import type {
   ElementsMap,
   ExcalidrawElement,
   ExcalidrawFrameLikeElement,
+  LayerId,
   NonDeletedExcalidrawElement,
 } from "@excalidraw/element/types";
 
@@ -358,6 +362,7 @@ const _renderStaticScene = ({
   const clipElementToFrame = (
     element: NonDeletedExcalidrawElement,
     renderState: ElementRenderState,
+    context: CanvasRenderingContext2D,
   ) => {
     if (
       !(element.frameId || appState.frameToHighlight?.id) ||
@@ -392,64 +397,173 @@ const _renderStaticScene = ({
     }
   };
 
-  // Paint visible elements
-  visibleElements
-    .filter((el) => !isIframeLikeElement(el))
-    .forEach((element) => {
-      try {
-        if (
-          isTextElement(element) &&
-          element.containerId &&
-          elementsMap.has(element.containerId)
-        ) {
-          // will be rendered with the container
-          return;
-        }
+  const paintElements = (
+    elements: readonly NonDeletedExcalidrawElement[],
+    context: CanvasRenderingContext2D,
+    rc: StaticSceneRenderConfig["rc"],
+  ) => {
+    elements
+      .filter((el) => !isIframeLikeElement(el) && !isLayerElement(el))
+      .forEach((element) => {
+        try {
+          if (
+            isTextElement(element) &&
+            element.containerId &&
+            elementsMap.has(element.containerId)
+          ) {
+            // will be rendered with the container
+            return;
+          }
 
-        context.save();
-        const boundTextElement = getBoundTextElement(element, elementsMap);
+          context.save();
+          const boundTextElement = getBoundTextElement(element, elementsMap);
 
-        const renderState = getRenderState(element);
-        clipElementToFrame(element, renderState);
-        renderElement(
-          element,
-          elementsMap,
-          allElementsMap,
-          rc,
-          context,
-          renderConfig,
-          appState,
-          renderState,
-        );
-
-        if (boundTextElement) {
+          const renderState = getRenderState(element);
+          clipElementToFrame(element, renderState, context);
           renderElement(
-            boundTextElement,
+            element,
             elementsMap,
             allElementsMap,
             rc,
             context,
             renderConfig,
             appState,
+            renderState,
+          );
+
+          if (boundTextElement) {
+            renderElement(
+              boundTextElement,
+              elementsMap,
+              allElementsMap,
+              rc,
+              context,
+              renderConfig,
+              appState,
+            );
+          }
+
+          context.restore();
+
+          if (!isExporting && renderConfig.renderLinks !== false) {
+            renderLinkIcon(
+              element,
+              context,
+              appState,
+              elementsMap,
+              renderState,
+            );
+          }
+        } catch (error: any) {
+          console.error(
+            error,
+            element.id,
+            element.x,
+            element.y,
+            element.width,
+            element.height,
           );
         }
+      });
+  };
 
-        context.restore();
+  // Group by layer so layer opacity/blend can be composited as a whole. This
+  // is what makes overlapping elements within a layer composite correctly
+  // (applying opacity per element would double-darken overlaps).
+  const hasLayerCompositing = visibleElements.some((element) => {
+    const layer = element.layerId
+      ? getLayerMarker(element.layerId, elementsMap)
+      : null;
+    return (
+      !!layer &&
+      !layer.isDeleted &&
+      (layer.opacity < 1 || layer.blendMode !== "source-over")
+    );
+  });
 
-        if (!isExporting && renderConfig.renderLinks !== false) {
-          renderLinkIcon(element, context, appState, elementsMap, renderState);
-        }
-      } catch (error: any) {
-        console.error(
-          error,
-          element.id,
-          element.x,
-          element.y,
-          element.width,
-          element.height,
-        );
+  if (!hasLayerCompositing) {
+    paintElements(visibleElements, context, rc);
+  } else {
+    const layerBuckets = new Map<
+      LayerId | null,
+      NonDeletedExcalidrawElement[]
+    >();
+    for (const element of visibleElements) {
+      if (isIframeLikeElement(element) || isLayerElement(element)) {
+        continue;
       }
-    });
+      const layerId = (element.layerId ?? null) as LayerId | null;
+      let bucket = layerBuckets.get(layerId);
+      if (!bucket) {
+        bucket = [];
+        layerBuckets.set(layerId, bucket);
+      }
+      bucket.push(element);
+    }
+
+    let scratch:
+      | {
+          canvas: HTMLCanvasElement;
+          context: CanvasRenderingContext2D;
+          rc: StaticSceneRenderConfig["rc"];
+        }
+      | undefined;
+
+    for (const [layerId, layerElements] of layerBuckets) {
+      const layer = layerId ? getLayerMarker(layerId, elementsMap) : null;
+      const effectiveLayer = layer && !layer.isDeleted ? layer : null;
+      const opacity = effectiveLayer ? effectiveLayer.opacity : 1;
+      const blendMode = effectiveLayer?.blendMode ?? "source-over";
+
+      if (opacity <= 0) {
+        continue;
+      }
+
+      if (opacity === 1 && blendMode === "source-over") {
+        paintElements(layerElements, context, rc);
+        continue;
+      }
+
+      if (
+        !scratch ||
+        scratch.canvas.width !== canvas.width ||
+        scratch.canvas.height !== canvas.height
+      ) {
+        const scratchCanvas = canvas.ownerDocument.createElement("canvas");
+        scratchCanvas.width = canvas.width;
+        scratchCanvas.height = canvas.height;
+        scratch = {
+          canvas: scratchCanvas,
+          context: bootstrapCanvas({
+            canvas: scratchCanvas,
+            scale,
+            normalizedWidth,
+            normalizedHeight,
+            theme: appState.theme,
+            isExporting,
+            viewBackgroundColor: undefined,
+          }),
+          rc: rough.canvas(scratchCanvas),
+        };
+      }
+
+      const layerContext = scratch.context;
+      // Reset and clear the reusable scratch bitmap before painting the layer.
+      layerContext.setTransform(1, 0, 0, 1, 0, 0);
+      layerContext.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+      layerContext.scale(scale, scale);
+      layerContext.scale(appState.zoom.value, appState.zoom.value);
+
+      paintElements(layerElements, layerContext, scratch.rc);
+
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.globalAlpha = opacity;
+      context.globalCompositeOperation = blendMode;
+      context.drawImage(scratch.canvas, 0, 0);
+      context.restore();
+    }
+  }
 
   // render embeddables on top
   visibleElements
@@ -458,7 +572,7 @@ const _renderStaticScene = ({
       try {
         const renderState = getRenderState(element);
         context.save();
-        clipElementToFrame(element, renderState);
+        clipElementToFrame(element, renderState, context);
         renderElement(
           element,
           elementsMap,

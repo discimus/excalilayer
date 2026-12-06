@@ -555,6 +555,8 @@ export const intersectElementWithLineSegment = (
         elementsMap,
         onlyFirst,
       );
+    case "layer":
+      return [];
   }
 };
 

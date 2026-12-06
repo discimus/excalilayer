@@ -5,8 +5,13 @@ import { isFiniteNumber } from "@excalidraw/math";
 import type { AppState } from "@excalidraw/excalidraw/types";
 import type { GlobalPoint } from "@excalidraw/math";
 
-import { isFrameLikeElement, isTextElement } from "./typeChecks";
+import {
+  isFrameLikeElement,
+  isLayerElement,
+  isTextElement,
+} from "./typeChecks";
 import { getElementsInGroup } from "./groups";
+import { getElementLayerId, getLayerBlockRange } from "./layer";
 import { syncMovedIndices } from "./fractionalIndex";
 import { getSelectedElements } from "./selection";
 import { getBoundTextElement, getContainerElement } from "./textElement";
@@ -162,6 +167,11 @@ export const moveArrowAboveBindable = (
     return elements;
   }
 
+  // Keep the arrow inside its layer's block.
+  if (getElementLayerId(arrow) !== getElementLayerId(hoveredElement)) {
+    return elements;
+  }
+
   const boundTextElement = getBoundTextElement(hoveredElement, elementsMap);
   const containerElement = isTextElement(hoveredElement)
     ? getContainerElement(hoveredElement, elementsMap)
@@ -203,9 +213,21 @@ const getTargetIndex = (
   scene: Scene,
 ) => {
   const sourceElement = elements[boundaryIndex];
+  if (isLayerElement(sourceElement)) {
+    return -1;
+  }
+  const sourceLayerId = sourceElement ? getElementLayerId(sourceElement) : null;
 
   const indexFilter = (element: ExcalidrawElement) => {
     if (element.isDeleted) {
+      return false;
+    }
+    // Layer markers are never valid z-index targets.
+    if (isLayerElement(element)) {
+      return false;
+    }
+    // Never move an element across its layer boundary.
+    if (sourceLayerId && getElementLayerId(element) !== sourceLayerId) {
       return false;
     }
     if (containingFrame) {
@@ -448,6 +470,23 @@ const shiftElementsToEnd = (
   const targetElementsMap = getTargetElementsMap(elements, indicesToMove);
   const displacedElements: ExcalidrawElement[] = [];
 
+  // "Send to front/back" is scoped to the layer. If the selection spans
+  // multiple layers, leave it untouched rather than moving content across
+  // layer boundaries (use the explicit move-to-layer action for that).
+  const movingLayerIds = new Set(
+    indicesToMove
+      .map((index) => elements[index])
+      .filter((element) => element && !isLayerElement(element))
+      .map((element) => getElementLayerId(element)),
+  );
+  if (movingLayerIds.size > 1) {
+    return elements;
+  }
+  const movingLayerId = Array.from(movingLayerIds)[0] ?? null;
+  const movingLayerRange = movingLayerId
+    ? getLayerBlockRange(elements, movingLayerId)
+    : null;
+
   let leadingIndex: number | undefined;
   let trailingIndex: number | undefined;
   if (direction === "left") {
@@ -465,7 +504,7 @@ const shiftElementsToEnd = (
       }
       leadingIndex = elements.indexOf(groupElements[0]);
     } else {
-      leadingIndex = 0;
+      leadingIndex = movingLayerRange ? movingLayerRange.start : 0;
     }
 
     trailingIndex = indicesToMove[indicesToMove.length - 1];
@@ -484,7 +523,11 @@ const shiftElementsToEnd = (
       }
       trailingIndex = elements.indexOf(groupElements[groupElements.length - 1]);
     } else {
-      trailingIndex = elements.length - 1;
+      // The layer marker sits after its children, so the front of the layer
+      // is just before the marker.
+      trailingIndex = movingLayerRange
+        ? movingLayerRange.marker - 1
+        : elements.length - 1;
     }
 
     leadingIndex = indicesToMove[0];

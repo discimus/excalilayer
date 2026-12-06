@@ -26,6 +26,8 @@ import { newElementWith } from "@excalidraw/element";
 
 import { isFrameLikeElement } from "@excalidraw/element";
 
+import { isLayerElement, isElementInVisibleLayer } from "@excalidraw/element";
+
 import {
   getElementsOverlappingFrame,
   getFrameLikeElements,
@@ -158,20 +160,31 @@ const prepareElementsForRender = ({
   frameRendering: AppState["frameRendering"];
   exportWithDarkMode: AppState["exportWithDarkMode"];
 }) => {
+  const elementsMap = arrayToMap(elements);
+  // Layer markers are document structure, never visual content.
+  const contentElements = elements.filter(
+    (element) => !isLayerElement(element),
+  );
+  const visibleElements = exportingFrame
+    ? contentElements
+    : contentElements.filter((element) =>
+        isElementInVisibleLayer(element, elementsMap),
+      );
+
   let nextElements: readonly NonDeletedExcalidrawElement[];
 
   if (exportingFrame) {
     nextElements = getElementsOverlappingFrame(
-      elements,
+      visibleElements,
       exportingFrame,
-      arrayToMap(elements),
+      elementsMap,
     );
   } else if (frameRendering.enabled && frameRendering.name) {
-    nextElements = addFrameLabelsAsTextElements(elements, {
+    nextElements = addFrameLabelsAsTextElements(visibleElements, {
       exportWithDarkMode,
     });
   } else {
-    nextElements = elements;
+    nextElements = visibleElements;
   }
 
   return nextElements;
@@ -250,7 +263,7 @@ export const exportToCanvas = async (
     canvas,
     rc: rough.canvas(canvas),
     elementsMap: toBrandedType<RenderableElementsMap>(
-      arrayToMap(elementsForRender),
+      arrayToMap([...elements, ...elementsForRender]),
     ),
     allElementsMap: toBrandedType<NonDeletedSceneElementsMap>(
       arrayToMap(syncInvalidIndices(elements)),
@@ -478,7 +491,9 @@ export const exportToSvg = async (
 
   renderSceneToSvg(
     elementsForRender,
-    toBrandedType<RenderableElementsMap>(arrayToMap(elementsForRender)),
+    toBrandedType<RenderableElementsMap>(
+      arrayToMap([...elements, ...elementsForRender]),
+    ),
     rsvg,
     svgRoot,
     files || {},

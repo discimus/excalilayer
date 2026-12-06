@@ -83,6 +83,10 @@ import { refreshTextDimensions } from "@excalidraw/element";
 import { getNormalizedDimensions } from "@excalidraw/element";
 
 import { isInvisiblySmallElement } from "@excalidraw/element";
+import {
+  normalizeLayerBlendMode,
+  normalizeLayerOpacity,
+} from "@excalidraw/element";
 
 import type { LocalPoint, Radians } from "@excalidraw/math";
 
@@ -448,7 +452,8 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
 };
 
 const restoreElementWithProperties = <
-  T extends Required<Omit<ExcalidrawElement, "customData">> & {
+  T extends Required<Omit<ExcalidrawElement, "customData" | "layerId">> & {
+    layerId?: ExcalidrawElement["layerId"];
     customData?: ExcalidrawElement["customData"];
     /** @deprecated */
     boundElementIds?: readonly ExcalidrawElement["id"][];
@@ -510,6 +515,7 @@ const restoreElementWithProperties = <
     created: element.created ?? null,
     link: element.link ? normalizeLink(element.link) : null,
     locked: element.locked ?? false,
+    ...(element.layerId != null ? { layerId: element.layerId } : {}),
   };
 
   if ("customData" in element || "customData" in extra) {
@@ -753,6 +759,13 @@ export const restoreElement = (
       return restoreElementWithProperties(element, {
         name: element.name ?? null,
       });
+    case "layer":
+      return restoreElementWithProperties(element as any, {
+        name: (element as any).name ?? null,
+        visible: (element as any).visible ?? true,
+        opacity: normalizeLayerOpacity((element as any).opacity),
+        blendMode: normalizeLayerBlendMode((element as any).blendMode),
+      }) as any;
 
     // Don't use default case so as to catch a missing an element type case.
     // We also don't want to throw, but instead return void so we filter

@@ -3,6 +3,8 @@ import {
   getFrameChildrenInsertionIndex,
   getContainerElement,
   isElementInViewport,
+  isElementInVisibleLayer,
+  isLayerElement,
   isTextElement,
 } from "@excalidraw/element";
 
@@ -218,6 +220,12 @@ export class Renderer {
   }): readonly NonDeletedExcalidrawElement[] {
     const visibleElements: NonDeletedExcalidrawElement[] = [];
     for (const element of elementsMap.values()) {
+      if (isLayerElement(element)) {
+        continue;
+      }
+      if (!isElementInVisibleLayer(element, elementsMap)) {
+        continue;
+      }
       if (
         isElementInViewport(
           element,

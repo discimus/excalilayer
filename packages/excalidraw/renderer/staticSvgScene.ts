@@ -32,6 +32,7 @@ import {
   isInitializedImageElement,
   isTextElement,
 } from "@excalidraw/element";
+import { getLayerMarker } from "@excalidraw/element";
 
 import { getContainingFrame } from "@excalidraw/element";
 
@@ -859,6 +860,34 @@ export const renderSceneToSvg = (
     return;
   }
 
+  const layerGroups = new Map<string, SVGGElement>();
+
+  const getLayerRoot = (element: ExcalidrawElement): SVGElement => {
+    const layer = element.layerId
+      ? getLayerMarker(element.layerId, elementsMap)
+      : null;
+    if (
+      !layer ||
+      layer.isDeleted ||
+      (layer.opacity === 1 && layer.blendMode === "source-over")
+    ) {
+      return svgRoot;
+    }
+
+    let group = layerGroups.get(layer.id);
+    if (!group) {
+      group = svgRoot.ownerDocument.createElementNS(SVG_NS, "g");
+      group.setAttribute("opacity", `${layer.opacity}`);
+      if (layer.blendMode !== "source-over") {
+        group.setAttribute("style", `mix-blend-mode: ${layer.blendMode}`);
+      }
+      // Insert at the layer's first occurrence to preserve z-order.
+      svgRoot.appendChild(group);
+      layerGroups.set(layer.id, group);
+    }
+    return group;
+  };
+
   // render elements
   elements
     .filter((el) => !isIframeLikeElement(el))
@@ -873,12 +902,14 @@ export const renderSceneToSvg = (
           return;
         }
 
+        const root = getLayerRoot(element);
+
         try {
           renderElementToSvg(
             element,
             elementsMap,
             rsvg,
-            svgRoot,
+            root,
             files,
             element.x + renderConfig.offsetX,
             element.y + renderConfig.offsetY,
@@ -891,7 +922,7 @@ export const renderSceneToSvg = (
               boundTextElement as Readonly<NonDeletedExcalidrawElement>,
               elementsMap,
               rsvg,
-              svgRoot,
+              root,
               files,
               boundTextElement.x + renderConfig.offsetX,
               boundTextElement.y + renderConfig.offsetY,
@@ -919,7 +950,7 @@ export const renderSceneToSvg = (
             element,
             elementsMap,
             rsvg,
-            svgRoot,
+            getLayerRoot(element),
             files,
             element.x + renderConfig.offsetX,
             element.y + renderConfig.offsetY,

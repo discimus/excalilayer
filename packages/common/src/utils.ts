@@ -1190,11 +1190,13 @@ export const reduceToCommonValue = <T, R = T>(
 
 type FEATURE_FLAGS = {
   COMPLEX_BINDINGS: boolean;
+  LAYERS: boolean;
 };
 
 const FEATURE_FLAGS_STORAGE_KEY = "excalidraw-feature-flags";
 const DEFAULT_FEATURE_FLAGS: FEATURE_FLAGS = {
   COMPLEX_BINDINGS: false,
+  LAYERS: true,
 };
 let featureFlags: FEATURE_FLAGS | null = null;
 

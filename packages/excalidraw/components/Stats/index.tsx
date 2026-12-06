@@ -7,6 +7,7 @@ import { STATS_PANELS } from "@excalidraw/common";
 import { getCommonBounds } from "@excalidraw/element";
 import { getUncroppedWidthAndHeight } from "@excalidraw/element";
 import { isImageElement } from "@excalidraw/element";
+import { isLayerElement } from "@excalidraw/element";
 
 import { frameAndChildrenSelectedTogether } from "@excalidraw/element";
 
@@ -128,7 +129,9 @@ export const StatsInner = memo(
     gridModeEnabled: boolean;
   }) => {
     const scene = app.scene;
-    const elements = scene.getNonDeletedElements();
+    const elements = scene
+      .getNonDeletedElements()
+      .filter((element) => !isLayerElement(element));
     const elementsMap = scene.getNonDeletedElementsMap();
     const setAppState = useExcalidrawSetAppState();
 
@@ -300,6 +303,8 @@ export const StatsInner = memo(
                       >
                         {appState.croppingElementId
                           ? t("labels.imageCropping")
+                          : singleElement.type === "layer"
+                          ? "Layer"
                           : t(`element.${singleElement.type}`)}
                       </StatsRow>
 

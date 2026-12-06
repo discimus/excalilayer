@@ -30,6 +30,7 @@ import {
   elementsOverlappingBBox,
 } from "./bounds";
 import { mutateElement } from "./mutateElement";
+import { getElementLayerId } from "./layer";
 import { getBoundTextElement, getContainerElement } from "./textElement";
 import { syncMovedIndices } from "./fractionalIndex";
 import {
@@ -408,6 +409,7 @@ export const getElementsInNewFrame = (
   frame: ExcalidrawFrameLikeElement,
   elementsMap: ElementsMap,
 ) => {
+  const frameLayerId = getElementLayerId(frame);
   return omitPartialGroups(
     omitGroupsContainingFrameLikes(
       elements,
@@ -415,7 +417,7 @@ export const getElementsInNewFrame = (
     ),
     frame,
     elementsMap,
-  );
+  ).filter((element) => getElementLayerId(element) === frameLayerId);
 };
 
 export const omitPartialGroups = (
@@ -574,6 +576,7 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
 ): T => {
   const elementsMap = arrayToMap(allElements);
   const commonFrameId = getCommonFrameId(elementsToAdd);
+  const frameLayerId = getElementLayerId(frame);
 
   const finalElementsToAdd = new Set<ExcalidrawElement>();
 
@@ -592,10 +595,11 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
     allElements,
     elementsToAdd,
   )) {
-    // don't add frames or their children
+    // don't add frames or their children, or elements from other layers
     if (
       isFrameLikeElement(element) ||
-      (element.frameId && otherFrames.has(element.frameId))
+      (element.frameId && otherFrames.has(element.frameId)) ||
+      getElementLayerId(element) !== frameLayerId
     ) {
       continue;
     }
@@ -603,7 +607,11 @@ export const addElementsToFrame = <T extends ElementsMapOrArray>(
     finalElementsToAdd.add(element);
 
     const boundTextElement = getBoundTextElement(element, elementsMap);
-    if (boundTextElement && !finalElementsToAdd.has(boundTextElement)) {
+    if (
+      boundTextElement &&
+      getElementLayerId(boundTextElement) === frameLayerId &&
+      !finalElementsToAdd.has(boundTextElement)
+    ) {
       finalElementsToAdd.add(boundTextElement);
     }
   }

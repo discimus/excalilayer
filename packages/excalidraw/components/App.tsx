@@ -121,6 +121,13 @@ import {
   isBindingElementType,
   isBoundToContainer,
   isFrameLikeElement,
+  isLayerElement,
+  isElementInVisibleLayer,
+  isElementInLockedLayer,
+  getLayerChildrenInsertionIndex,
+  getLayerForElement,
+  materializeBaseLayer,
+  moveElementsToLayer,
   isImageElement,
   isEmbeddableElement,
   isInitializedImageElement,
@@ -235,6 +242,7 @@ import type {
   SceneElementsMap,
   NonDeletedSceneElementsMap,
   ExcalidrawBindableElement,
+  LayerId,
 } from "@excalidraw/element/types";
 
 import type { TransformHandleDirection } from "@excalidraw/element";
@@ -338,6 +346,7 @@ import {
 
 import { Fonts } from "../fonts";
 import { editorJotaiStore, type WritableAtom } from "../editor-jotai";
+import { activeLayerIdAtom } from "../layers/activeLayer";
 import { ImageSceneDataError } from "../errors";
 import {
   getSnapLinesAtPointer,
@@ -1785,13 +1794,15 @@ class App extends React.Component<AppProps, AppState> {
     const normalizedWidth = this.state.width;
     const normalizedHeight = this.state.height;
 
+    const elementsMap = this.scene.getNonDeletedElementsMap();
     const embeddableElements = this.scene
       .getNonDeletedElements()
       .filter(
         (el): el is Ordered<NonDeleted<ExcalidrawIframeLikeElement>> =>
-          (isEmbeddableElement(el) &&
+          ((isEmbeddableElement(el) &&
             this.embedsValidationStatus.get(el.id) === true) ||
-          isIframeElement(el),
+            isIframeElement(el)) &&
+          isElementInVisibleLayer(el, elementsMap),
       );
 
     return (
@@ -1938,6 +1949,10 @@ class App extends React.Component<AppProps, AppState> {
             this.state.activeEmbeddable?.element === el &&
             this.state.activeEmbeddable?.state === "hover";
 
+          const layer = getLayerForElement(el, elementsMap);
+          const layerOpacity = layer?.opacity ?? 1;
+          const layerBlendMode = layer?.blendMode ?? "source-over";
+
           // scale video embeds based on zoom (capped) so that smaller embeds
           // on canvas when zoomed are still of legible quality
           // (note: for some embed types like gdrive, the quality is poor when
@@ -1971,9 +1986,12 @@ class App extends React.Component<AppProps, AppState> {
                 display: isVisible ? "block" : "none",
                 opacity:
                   renderState.opacity *
+                  layerOpacity *
                   (this.state.openDialog?.name === "elementLinkSelector"
                     ? DEFAULT_REDUCED_GLOBAL_ALPHA
                     : 1),
+                mixBlendMode:
+                  layerBlendMode === "source-over" ? undefined : layerBlendMode,
                 ["--embeddable-radius" as string]: `${getCornerRadius(
                   Math.min(el.width, el.height),
                   el,
@@ -2132,7 +2150,10 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     const isDarkTheme = this.state.theme === THEME.DARK;
-    const nonDeletedFramesLikes = this.scene.getNonDeletedFramesLikes();
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    const nonDeletedFramesLikes = this.scene
+      .getNonDeletedFramesLikes()
+      .filter((frame) => isElementInVisibleLayer(frame, elementsMap));
 
     const focusedSearchMatch =
       nonDeletedFramesLikes.length > 0
@@ -2751,6 +2772,57 @@ class App extends React.Component<AppProps, AppState> {
     return this.scene.getNonDeletedElements();
   };
 
+  /**
+   * Layer newly-created elements should go to. Returns `null` while the
+   * document has no explicit layers, preserving the legacy single-canvas
+   * behavior (elements get `layerId: null`, i.e. the implicit base layer).
+   */
+  public getActiveLayerId = (): LayerId | null => {
+    const layers = this.scene.getNonDeletedLayers();
+    if (!layers.length) {
+      return null;
+    }
+
+    const isUsable = (layer: typeof layers[number]) =>
+      layer.visible && !layer.locked;
+
+    const activeLayerId = editorJotaiStore.get(activeLayerIdAtom);
+    if (activeLayerId) {
+      const layer = this.scene.getNonDeletedElement(activeLayerId);
+      if (layer && isLayerElement(layer) && isUsable(layer)) {
+        return layer.id as LayerId;
+      }
+    }
+
+    // Never create content in a hidden or locked layer. Fall back to the
+    // topmost usable layer, or to the implicit base layer if none is usable.
+    for (let index = layers.length - 1; index >= 0; index--) {
+      if (isUsable(layers[index])) {
+        return layers[index].id as LayerId;
+      }
+    }
+
+    return null;
+  };
+
+  /** Marks the base layer as active, materializing it first if needed. */
+  public activateBaseLayer = (): LayerId | null => {
+    const { elements, marker } = materializeBaseLayer(
+      this.scene.getElementsIncludingDeleted(),
+    );
+    if (marker) {
+      if (elements !== this.scene.getElementsIncludingDeleted()) {
+        this.updateScene({
+          elements,
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        });
+      }
+      editorJotaiStore.set(activeLayerIdAtom, marker.id as LayerId);
+      return marker.id as LayerId;
+    }
+    return null;
+  };
+
   public onInsertElements = (elements: readonly ExcalidrawElement[]) => {
     this.addElementsFromPasteOrLibrary({
       elements,
@@ -3120,6 +3192,7 @@ class App extends React.Component<AppProps, AppState> {
     let editingTextElement: AppState["editingTextElement"] | null = null;
     if (actionResult.elements) {
       this.scene.replaceAllElements(actionResult.elements);
+      this.sanitizeSelectionForLayers();
       didUpdate = true;
     }
 
@@ -4623,7 +4696,17 @@ class App extends React.Component<AppProps, AppState> {
 
     const { nextElements, duplicatedElements } = duplication;
 
-    this.scene.replaceAllElements(nextElements);
+    const assignedDuplicatedElements =
+      this.assignLayerToNewElements(duplicatedElements);
+    const assignedById = new Map(
+      assignedDuplicatedElements.map((element) => [element.id, element]),
+    );
+    this.scene.replaceAllElements(
+      this.reorderNewElementsIntoLayerBlocks(
+        nextElements.map((element) => assignedById.get(element.id) ?? element),
+        new Set(duplicatedElements.map((element) => element.id)),
+      ),
+    );
 
     duplicatedElements.forEach((newElement) => {
       if (isTextElement(newElement) && isBoundToContainer(newElement)) {
@@ -4936,6 +5019,101 @@ class App extends React.Component<AppProps, AppState> {
     return { addedFiles };
   };
 
+  /**
+   * Keeps selection state coherent when layer visibility/lock changes: hidden
+   * or layer-locked content must not remain selected/editable.
+   */
+  private sanitizeSelectionForLayers = () => {
+    const elementsMap = this.scene.getNonDeletedElementsMap();
+    const selectedElementIds = this.state.selectedElementIds;
+    const nextSelectedElementIds: Record<string, true> = {};
+    let selectionChanged = false;
+
+    for (const id of Object.keys(selectedElementIds)) {
+      const element = elementsMap.get(id);
+      if (!element) {
+        // Deleting elements is handled by the existing history/selection
+        // reconciliation. Layer sanitization only deals with elements that
+        // still exist but became non-participating.
+        nextSelectedElementIds[id] = true;
+        continue;
+      }
+      if (
+        !isLayerElement(element) &&
+        isElementInVisibleLayer(element, elementsMap) &&
+        !isElementInLockedLayer(element, elementsMap)
+      ) {
+        nextSelectedElementIds[id] = true;
+      } else {
+        selectionChanged = true;
+      }
+    }
+
+    const nextState: Partial<AppState> = {};
+
+    if (selectionChanged) {
+      nextState.selectedElementIds = nextSelectedElementIds;
+      nextState.selectedGroupIds = {};
+      nextState.selectedLinearElement = null;
+      nextState.editingGroupId = null;
+    }
+
+    if (
+      this.state.activeEmbeddable &&
+      !isElementInVisibleLayer(this.state.activeEmbeddable.element, elementsMap)
+    ) {
+      nextState.activeEmbeddable = null;
+    }
+
+    if (this.state.editingTextElement) {
+      if (
+        !isElementInVisibleLayer(this.state.editingTextElement, elementsMap)
+      ) {
+        nextState.editingTextElement = null;
+      }
+    }
+
+    if (this.state.editingFrame) {
+      const editingFrame = elementsMap.get(this.state.editingFrame);
+      if (
+        !editingFrame ||
+        !isElementInVisibleLayer(editingFrame, elementsMap)
+      ) {
+        nextState.editingFrame = null;
+      }
+    }
+
+    if (this.state.frameToHighlight) {
+      if (!isElementInVisibleLayer(this.state.frameToHighlight, elementsMap)) {
+        nextState.frameToHighlight = null;
+      }
+    }
+
+    if (this.state.croppingElementId) {
+      const croppingElement = elementsMap.get(this.state.croppingElementId);
+      if (
+        !croppingElement ||
+        !isElementInVisibleLayer(croppingElement, elementsMap)
+      ) {
+        nextState.croppingElementId = null;
+      }
+    }
+
+    if (this.state.multiElement) {
+      const multiElement = elementsMap.get(this.state.multiElement.id);
+      if (
+        !multiElement ||
+        !isElementInVisibleLayer(multiElement, elementsMap)
+      ) {
+        nextState.multiElement = null;
+      }
+    }
+
+    if (Object.keys(nextState).length) {
+      this.setState((prevState) => ({ ...prevState, ...nextState }));
+    }
+  };
+
   public updateScene = withBatchedUpdates(
     <K extends keyof AppState>(sceneData: {
       elements?: SceneData["elements"];
@@ -4978,6 +5156,7 @@ class App extends React.Component<AppProps, AppState> {
 
       if (elements) {
         this.scene.replaceAllElements(elements);
+        this.sanitizeSelectionForLayers();
       }
 
       if (collaborators) {
@@ -6014,6 +6193,7 @@ class App extends React.Component<AppProps, AppState> {
     },
   ): NonDeleted<ExcalidrawElement>[] {
     const iframeLikes: Ordered<NonDeleted<ExcalidrawIframeLikeElement>>[] = [];
+    const elementsMap = this.scene.getNonDeletedElementsMap();
 
     const elements = (
       opts?.includeBoundTextElement && opts?.includeLockedElements
@@ -6027,6 +6207,11 @@ class App extends React.Component<AppProps, AppState> {
                   !(isTextElement(element) && element.containerId)),
             )
     )
+      .filter(
+        (element) =>
+          !isLayerElement(element) &&
+          isElementInVisibleLayer(element, elementsMap),
+      )
       .filter((el) => this.hitElement(x, y, el))
       .filter((element) => !this.isClippedByFrameAt(x, y, element))
       .filter((el) => {
@@ -6766,17 +6951,91 @@ class App extends React.Component<AppProps, AppState> {
     );
   };
 
+  private assignLayerToNewElements = (
+    elements: readonly ExcalidrawElement[],
+  ): readonly ExcalidrawElement[] => {
+    const activeLayerId = this.getActiveLayerId();
+    const elementsMap = this.scene.getElementsMapIncludingDeleted();
+
+    return elements.map((element) => {
+      if (isLayerElement(element)) {
+        return element;
+      }
+
+      // Preserve an existing, valid layer (duplication / same-document paste).
+      if (element.layerId) {
+        const layer = elementsMap.get(element.layerId);
+        if (layer && isLayerElement(layer) && !layer.isDeleted) {
+          return element;
+        }
+      }
+
+      // Frame children must live in the frame's layer.
+      const frame = element.frameId ? elementsMap.get(element.frameId) : null;
+      const layerId =
+        (frame && !isLayerElement(frame) && frame.layerId) || activeLayerId;
+
+      // Mutate in place instead of cloning. New elements are created just
+      // before being passed here, and the creation paths (pointer drag,
+      // freedraw, text, etc.) keep a reference to the same object in
+      // `appState.newElement`/`multiElement`. Returning a clone would insert a
+      // different object into the scene than the one being mutated while
+      // drawing, so the element would appear not to be drawn.
+      if (layerId && element.layerId !== layerId) {
+        Object.assign(element, { layerId });
+      }
+
+      return element;
+    });
+  };
+
+  /** Keeps pasted/duplicated elements inside their layer's contiguous block. */
+  private reorderNewElementsIntoLayerBlocks = (
+    elements: readonly ExcalidrawElement[],
+    elementIds: ReadonlySet<ExcalidrawElement["id"]>,
+  ): readonly ExcalidrawElement[] => {
+    const newElements = elements.filter(
+      (element) => elementIds.has(element.id) && element.layerId,
+    );
+    if (!newElements.length) {
+      return elements;
+    }
+
+    const idsByLayer = new Map<LayerId, Set<ExcalidrawElement["id"]>>();
+    for (const element of newElements) {
+      const layerId = element.layerId!;
+      let ids = idsByLayer.get(layerId);
+      if (!ids) {
+        ids = new Set();
+        idsByLayer.set(layerId, ids);
+      }
+      ids.add(element.id);
+    }
+
+    let nextElements = elements;
+    for (const [layerId, ids] of idsByLayer) {
+      nextElements =
+        moveElementsToLayer(nextElements, ids, layerId) ?? nextElements;
+    }
+    return nextElements;
+  };
+
   public insertNewElements = (elements: readonly ExcalidrawElement[]) => {
     if (!elements.length) {
       return;
     }
+
+    elements = this.assignLayerToNewElements(elements);
 
     const chunkedElements: ExcalidrawElement[][] = [];
 
     for (const element of elements) {
       const currentChunk = chunkedElements[chunkedElements.length - 1];
 
-      if (currentChunk?.[0].frameId === element.frameId) {
+      if (
+        currentChunk?.[0].frameId === element.frameId &&
+        currentChunk?.[0].layerId === element.layerId
+      ) {
         currentChunk.push(element);
       } else {
         chunkedElements.push([element]);
@@ -6785,11 +7044,17 @@ class App extends React.Component<AppProps, AppState> {
 
     for (const chunk of chunkedElements) {
       const frameId = chunk[0].frameId;
+      const layerId = chunk[0].layerId;
 
       const insertionIndex = frameId
         ? getFrameChildrenInsertionIndex(
             this.scene.getElementsIncludingDeleted(),
             frameId,
+          )
+        : layerId
+        ? getLayerChildrenInsertionIndex(
+            this.scene.getElementsIncludingDeleted(),
+            layerId,
           )
         : null;
       this.scene.insertElementsAtIndex(chunk, insertionIndex);
@@ -8891,7 +9156,16 @@ class App extends React.Component<AppProps, AppState> {
     ) {
       SnapCache.setReferenceSnapPoints(
         getReferenceSnapPoints(
-          this.scene.getNonDeletedElements(),
+          this.scene
+            .getNonDeletedElements()
+            .filter(
+              (element) =>
+                !isLayerElement(element) &&
+                isElementInVisibleLayer(
+                  element,
+                  this.scene.getNonDeletedElementsMap(),
+                ),
+            ),
           selectedElements,
           this.state,
           this.scene.getNonDeletedElementsMap(),
@@ -8915,7 +9189,16 @@ class App extends React.Component<AppProps, AppState> {
     ) {
       SnapCache.setVisibleGaps(
         getVisibleGaps(
-          this.scene.getNonDeletedElements(),
+          this.scene
+            .getNonDeletedElements()
+            .filter(
+              (element) =>
+                !isLayerElement(element) &&
+                isElementInVisibleLayer(
+                  element,
+                  this.scene.getNonDeletedElementsMap(),
+                ),
+            ),
           selectedElements,
           this.state,
           this.scene.getNonDeletedElementsMap(),

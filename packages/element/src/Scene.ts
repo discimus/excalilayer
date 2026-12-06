@@ -9,7 +9,7 @@ import {
   toArray,
 } from "@excalidraw/common";
 import { isNonDeletedElement } from "@excalidraw/element";
-import { isFrameLikeElement } from "@excalidraw/element";
+import { isFrameLikeElement, isLayerElement } from "@excalidraw/element";
 import { getElementsInGroup } from "@excalidraw/element";
 
 import {
@@ -27,6 +27,7 @@ import type {
   NonDeletedExcalidrawElement,
   NonDeleted,
   ExcalidrawFrameLikeElement,
+  ExcalidrawLayerElement,
   ElementsMapOrArray,
   SceneElementsMap,
   NonDeletedSceneElementsMap,
@@ -122,6 +123,8 @@ export class Scene {
   private nonDeletedFramesLikes: readonly NonDeleted<ExcalidrawFrameLikeElement>[] =
     [];
   private frames: readonly ExcalidrawFrameLikeElement[] = [];
+  private layers: readonly ExcalidrawLayerElement[] = [];
+  private nonDeletedLayers: readonly NonDeleted<ExcalidrawLayerElement>[] = [];
   private elementsMap = toBrandedType<SceneElementsMap>(new Map());
   private selectedElementsCache: {
     selectedElementIds: AppState["selectedElementIds"] | null;
@@ -162,6 +165,14 @@ export class Scene {
 
   getFramesIncludingDeleted() {
     return this.frames;
+  }
+
+  getLayersIncludingDeleted() {
+    return this.layers;
+  }
+
+  getNonDeletedLayers() {
+    return this.nonDeletedLayers;
   }
 
   constructor(
@@ -277,6 +288,7 @@ export class Scene {
     // we do trust the insertion order on the map, though maybe we shouldn't and should prefer order defined by fractional indices
     const _nextElements = toArray(nextElements);
     const nextFrameLikes: ExcalidrawFrameLikeElement[] = [];
+    const nextLayers: ExcalidrawLayerElement[] = [];
 
     if (!options?.skipValidation) {
       validateIndicesThrottled(_nextElements);
@@ -288,6 +300,9 @@ export class Scene {
       if (isFrameLikeElement(element)) {
         nextFrameLikes.push(element);
       }
+      if (isLayerElement(element)) {
+        nextLayers.push(element);
+      }
       this.elementsMap.set(element.id, element);
     });
     const nonDeletedElements = getNonDeletedElements(this.elements);
@@ -296,6 +311,8 @@ export class Scene {
 
     this.frames = nextFrameLikes;
     this.nonDeletedFramesLikes = getNonDeletedElements(this.frames).elements;
+    this.layers = nextLayers;
+    this.nonDeletedLayers = getNonDeletedElements(this.layers).elements;
 
     this.triggerUpdate();
   }
@@ -328,6 +345,8 @@ export class Scene {
     this.nonDeletedElements = [];
     this.nonDeletedFramesLikes = [];
     this.frames = [];
+    this.layers = [];
+    this.nonDeletedLayers = [];
     this.elementsMap.clear();
     this.selectedElementsCache.selectedElementIds = null;
     this.selectedElementsCache.elements = null;

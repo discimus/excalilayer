@@ -36,6 +36,7 @@ import {
   isBoundToContainer,
   isFrameLikeElement,
   isFreeDrawElement,
+  isLayerElement,
   isLinearElement,
   isLineElement,
   isTextElement,
@@ -1014,18 +1015,24 @@ export const getCommonBounds = (
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
+  let hasBounds = false;
 
   const _elementsMap = elementsMap || arrayToMap(elements);
 
   elements.forEach((element) => {
+    // Layer markers have no geometry and must not affect the scene bounds.
+    if (isLayerElement(element)) {
+      return;
+    }
     const [x1, y1, x2, y2] = getElementBounds(element, _elementsMap);
     minX = Math.min(minX, x1);
     minY = Math.min(minY, y1);
     maxX = Math.max(maxX, x2);
     maxY = Math.max(maxY, y2);
+    hasBounds = true;
   });
 
-  return [minX, minY, maxX, maxY];
+  return hasBounds ? [minX, minY, maxX, maxY] : [0, 0, 0, 0];
 };
 
 export const getDraggedElementsBounds = (

@@ -9,6 +9,8 @@ import {
   cloneJSON,
 } from "@excalidraw/common";
 
+import { getElementLayerId, isLayerElement } from "@excalidraw/element";
+
 import type { NonDeletedExcalidrawElement } from "@excalidraw/element/types";
 
 import {
@@ -22,7 +24,9 @@ import { probablySupportsClipboardBlob } from "../clipboard";
 import { prepareElementsForExport } from "../data";
 import { canvasToBlob } from "../data/blob";
 import { nativeFileSystemSupported } from "../data/filesystem";
+import { useAtomValue } from "../editor-jotai";
 import { useCopyStatus } from "../hooks/useCopiedIndicator";
+import { activeLayerIdAtom } from "../layers/activeLayer";
 
 import { t } from "../i18n";
 import { isSomeElementSelected } from "../scene";
@@ -76,8 +80,17 @@ const ImageExportModal = ({
     appStateSnapshot,
   );
 
+  const activeLayerId = useAtomValue(activeLayerIdAtom);
+  const hasActiveLayer = !!(
+    activeLayerId &&
+    elementsSnapshot.some(
+      (element) => isLayerElement(element) && element.id === activeLayerId,
+    )
+  );
+
   const [projectName, setProjectName] = useState(name);
   const [exportSelectionOnly, setExportSelectionOnly] = useState(hasSelection);
+  const [exportActiveLayerOnly, setExportActiveLayerOnly] = useState(false);
   const [exportWithBackground, setExportWithBackground] = useState(
     appStateSnapshot.exportBackground,
   );
@@ -102,11 +115,22 @@ const ImageExportModal = ({
     exportWithDarkMode,
     exportScale,
     embedScene,
+    exportSelectionOnly,
+    exportActiveLayerOnly,
     resetCopyStatus,
   ]);
 
+  const elementsForExport =
+    exportActiveLayerOnly && activeLayerId
+      ? elementsSnapshot.filter((element) =>
+          isLayerElement(element)
+            ? element.id === activeLayerId
+            : getElementLayerId(element) === activeLayerId,
+        )
+      : elementsSnapshot;
+
   const { exportedElements, exportingFrame } = prepareElementsForExport(
-    elementsSnapshot,
+    elementsForExport,
     appStateSnapshot,
     exportSelectionOnly,
   );
@@ -227,6 +251,20 @@ const ImageExportModal = ({
               checked={exportSelectionOnly}
               onChange={(checked) => {
                 setExportSelectionOnly(checked);
+              }}
+            />
+          </ExportSetting>
+        )}
+        {hasActiveLayer && (
+          <ExportSetting
+            label={t("imageExportDialog.label.onlyActiveLayer")}
+            name="exportOnlyActiveLayer"
+          >
+            <Switch
+              name="exportOnlyActiveLayer"
+              checked={exportActiveLayerOnly}
+              onChange={(checked) => {
+                setExportActiveLayerOnly(checked);
               }}
             />
           </ExportSetting>

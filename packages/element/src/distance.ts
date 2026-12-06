@@ -52,6 +52,8 @@ export const distanceToElement = (
       return distanceToLinearOrFreeDraElement(element, elementsMap, p);
     case "freedraw":
       return distanceToFreeDrawElement(element, elementsMap, p);
+    case "layer":
+      return Infinity;
   }
 };
 

@@ -11,6 +11,7 @@ import { isElementInViewport } from "./sizeHelpers";
 import {
   isBoundToContainer,
   isFrameLikeElement,
+  isLayerElement,
   isTextElement,
 } from "./typeChecks";
 import { getFrameChildren } from "./frame";
@@ -27,7 +28,7 @@ import type {
 } from "./types";
 
 export const shouldIgnoreElementFromSelection = (element: ExcalidrawElement) =>
-  element.locked || isBoundToContainer(element);
+  element.locked || isLayerElement(element) || isBoundToContainer(element);
 
 const excludeElementsFromFrames = <T extends ExcalidrawElement>(
   selectedElements: readonly T[],
@@ -167,6 +168,10 @@ export const getSelectedElements = (
   const selectedElements: NonDeletedExcalidrawElement[] = [];
   for (const element of elements.values()) {
     if (appState.selectedElementIds[element.id]) {
+      if (isLayerElement(element)) {
+        // Layers are document structure, not selectable content.
+        continue;
+      }
       if (isNonDeletedElement(element)) {
         selectedElements.push(element as NonDeletedExcalidrawElement);
         addedElements.add(element.id);

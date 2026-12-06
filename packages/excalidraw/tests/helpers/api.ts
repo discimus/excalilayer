@@ -17,6 +17,7 @@ import {
   newElement,
   newEmbeddableElement,
   newFrameElement,
+  newLayerElement,
   newFreeDrawElement,
   newIframeElement,
   newImageElement,
@@ -187,6 +188,7 @@ export class API {
     id?: string;
     isDeleted?: boolean;
     frameId?: ExcalidrawElement["id"] | null;
+    layerId?: ExcalidrawElement["layerId"];
     index?: ExcalidrawElement["index"];
     groupIds?: ExcalidrawElement["groupIds"];
     created?: ExcalidrawElement["created"];
@@ -275,6 +277,7 @@ export class API {
       width,
       height,
       frameId: rest.frameId ?? null,
+      ...(rest.layerId != null ? { layerId: rest.layerId } : {}),
       index: rest.index ?? null,
       angle: (rest.angle ?? 0) as Radians,
       strokeColor:
@@ -405,6 +408,9 @@ export class API {
         break;
       case "magicframe":
         element = newMagicFrameElement({ ...base, width, height });
+        break;
+      case "layer":
+        element = newLayerElement({ ...base });
         break;
       default:
         assertNever(

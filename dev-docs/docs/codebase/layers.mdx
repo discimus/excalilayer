@@ -1,0 +1,108 @@
+# Layers
+
+Layers let one infinite canvas be organized as a stack of compositing layers,
+similar to a raster/vector editor. A layer is **document structure**: layer
+membership, name, visibility and lock state are shared with collaborators and
+participate in undo/redo.
+
+## Data model
+
+A layer is an element of type `layer` (a *layer marker*). Content elements
+reference their layer through `layerId`:
+
+```ts
+type ExcalidrawLayerElement = {
+  type: "layer";
+  name: string | null;
+  visible: boolean;
+  opacity: number; // reserved for a future compositing pass
+  // inherited element fields...
+};
+
+type ExcalidrawElement = {
+  // ...
+  layerId?: LayerId | null;
+};
+```
+
+`layerId: null`/`undefined` means the implicit **base layer**, used by content
+created before layers existed. The base layer can be materialized explicitly
+when the user first interacts with it; its marker receives the reserved
+`BASE_LAYER_ID`.
+
+## Ordering invariant
+
+The elements array is still the single source of z-order, and layer markers
+delimit contiguous blocks:
+
+```
+[
+  ...layerAChildren,
+  layerAMarker,
+  ...layerBChildren,
+  layerBMarker,
+]
+```
+
+Layer markers are never rendered, hit-tested, exported, or included in scene
+bounds. They are zero-sized and must be exempted from the "invisibly small
+element" filters (otherwise collaboration would drop them).
+
+Reordering a layer moves its whole block. `moveLayer()` in
+`packages/element/src/layer.ts` implements this and relies on
+`Scene.replaceAllElements()` to re-sync fractional indices.
+
+## Participation, not membership
+
+Hidden layers must **not** be removed from the `Scene`. Bindings, bound text,
+frames and container lookups rely on the element map. Visibility and lock are
+enforced at the rendering/interaction boundary:
+
+- `isElementInVisibleLayer()`
+- `isElementInLockedLayer()`
+- `isElementEffectivelyLocked()`
+- `isElementInteractable()`
+
+The renderer, hit-testing, selection, lasso, eraser, select-all, snapping,
+binding, search and export use these helpers. Content of hidden layers still
+exists in the document and can be restored by showing the layer again.
+
+## Layer properties
+
+Layer markers carry `visible`, `locked`, `opacity` (0..1) and `blendMode`
+(`source-over`, `multiply`, `screen`, `overlay`, `darken`, `lighten`).
+Visibility/lock/opacity/blend are document state: they sync and are undoable.
+
+Rendering composites a layer as a whole. Layers with `opacity === 1` and
+`blendMode === "source-over"` paint directly into the main canvas (fast path).
+Other layers are rendered into a scratch canvas and composited with
+`globalAlpha` / `globalCompositeOperation`, so overlaps inside a layer are
+handled correctly. SVG export wraps such layers in a `<g>` with `opacity` and
+`mix-blend-mode`; canvas export uses the same compositing path.
+
+## Operations
+
+The Layers panel supports add, rename, duplicate, merge down, delete,
+visibility/lock toggles, reorder (buttons, drag & drop, Alt+ArrowUp/Down),
+active-layer selection, moving the selection into a layer, opacity and blend
+mode controls.
+
+## State ownership
+
+| State | Where | Synced | Undo | Exported |
+|---|---|---|---|---|
+| Layer structure/name/visibility/lock/opacity/blend | layer element | yes | yes | yes |
+| Active layer | local Jotai atom | no | no | no |
+| Hover/drag/new element | ephemeral AppState | no | no | no |
+
+## Known limitations
+
+- Per-layer undo is not implemented; undo/redo is global.
+- PNG/SVG export supports all visible layers or only the active layer, but not an
+  arbitrary multi-layer selection.
+- Merge down is only allowed when both layers use normal blending at 100%
+  opacity (compositing otherwise is lossy).
+- Legacy content without `layerId` stays in the implicit base layer until the
+  base layer is materialized.
+- Clients that do not know `type: "layer"` drop the markers on restore; content
+  is preserved, but layer structure is lost.

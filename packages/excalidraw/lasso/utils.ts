@@ -21,6 +21,7 @@ import {
   getElementBounds,
   intersectElementWithLineSegment,
   isBoundToContainer,
+  isElementEffectivelyLocked,
   pointInsideBoundsInclusive,
 } from "@excalidraw/element";
 
@@ -63,7 +64,8 @@ export const getLassoSelectedElementIds = (input: {
   }
   // bound text is never selected on its own, it's covered by its container
   const selectableElements = elements.filter(
-    (el) => !el.locked && !isBoundToContainer(el),
+    (el) =>
+      !isElementEffectivelyLocked(el, elementsMap) && !isBoundToContainer(el),
   );
   // as the path might not enclose a shape anymore, clear before checking
   enclosedElements.clear();

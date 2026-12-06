@@ -10,6 +10,7 @@ import {
   getFreedrawOutlinePoints,
   intersectElementWithLineSegment,
   isArrowElement,
+  isElementEffectivelyLocked,
   isFreeDrawElement,
   isLineElement,
   isPointInElement,
@@ -98,8 +99,9 @@ export class EraserTrail extends AnimatedTrail {
       eraserPath[eraserPath.length - 2],
     );
 
+    const elementsMap = this.app.scene.getNonDeletedElementsMap();
     const candidateElements = this.app.visibleElements.filter(
-      (el) => !el.locked,
+      (el) => !isElementEffectivelyLocked(el, elementsMap),
     );
 
     const candidateElementsMap = arrayToMap(candidateElements);

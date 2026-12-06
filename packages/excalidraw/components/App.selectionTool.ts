@@ -31,6 +31,9 @@ import {
   isElbowArrow,
   isElementInFrame,
   isElementInGroup,
+  isElementEffectivelyLocked,
+  isElementInVisibleLayer,
+  isLayerElement,
   isEmbeddableElement,
   isFrameLikeElement,
   isImageElement,
@@ -232,7 +235,10 @@ export class AppSelectionTool {
             includeLockedElements: true,
           },
         );
-        const unlockedHitElements = allHitElements.filter((e) => !e.locked);
+        const elementsMap = this.app.scene.getNonDeletedElementsMap();
+        const unlockedHitElements = allHitElements.filter(
+          (e) => !isElementEffectivelyLocked(e, elementsMap),
+        );
 
         // Cannot set preferSelected in getElementAtPosition as we do in pointer move; consider:
         // A & B: both unlocked, A selected, B on top, A & B overlaps in some way
@@ -256,7 +262,7 @@ export class AppSelectionTool {
 
         if (
           hitElementMightBeLocked &&
-          hitElementMightBeLocked.locked &&
+          isElementEffectivelyLocked(hitElementMightBeLocked, elementsMap) &&
           !unlockedHitElements.some(
             (el) => this.app.state.selectedElementIds[el.id],
           )
@@ -1023,7 +1029,15 @@ export class AppSelectionTool {
     if (this.app.state.activeTool.type === "selection") {
       pointerDownState.boxSelection.hasOccurred = true;
 
-      const elements = this.app.scene.getNonDeletedElements();
+      const elementsMap = this.app.scene.getNonDeletedElementsMap();
+      const elements = this.app.scene
+        .getNonDeletedElements()
+        .filter(
+          (element) =>
+            !isLayerElement(element) &&
+            isElementInVisibleLayer(element, elementsMap) &&
+            !isElementEffectivelyLocked(element, elementsMap),
+        );
 
       // box-select line editor points
       if (this.app.state.selectedLinearElement?.isEditing) {

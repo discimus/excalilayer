@@ -25,7 +25,11 @@ import {
 } from "@excalidraw/common";
 
 import { newTextElement } from "@excalidraw/element";
-import { isTextElement, isFrameLikeElement } from "@excalidraw/element";
+import {
+  isElementInVisibleLayer,
+  isTextElement,
+  isFrameLikeElement,
+} from "@excalidraw/element";
 
 import { getDefaultFrameName } from "@excalidraw/element/frame";
 
@@ -789,7 +793,10 @@ const handleSearch = debounce(
       return;
     }
 
-    const elements = app.scene.getNonDeletedElements();
+    const elementsMap = app.scene.getNonDeletedElementsMap();
+    const elements = app.scene
+      .getNonDeletedElements()
+      .filter((element) => isElementInVisibleLayer(element, elementsMap));
     const texts = elements.filter((el) =>
       isTextElement(el),
     ) as ExcalidrawTextElement[];

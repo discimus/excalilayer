@@ -22,6 +22,24 @@ export type FontFamilyValues = typeof FONT_FAMILY[FontFamilyKeys];
 export type Theme = typeof THEME[keyof typeof THEME];
 export type FontString = string & { _brand: "fontString" };
 export type GroupId = string;
+/**
+ * A layer id. Layers are represented as zero-sized `layer` elements, and every
+ * content element references its layer through `layerId` (null means the
+ * implicit base layer, used for content created before layers existed).
+ */
+export type LayerId = string & { _brand: "layerId" };
+/**
+ * Blend mode applied when compositing a layer onto the layers below.
+ * Uses canvas `globalCompositeOperation` names; the UI maps them to friendly
+ * labels.
+ */
+export type LayerBlendMode =
+  | "source-over"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "darken"
+  | "lighten";
 export type PointerType = "mouse" | "pen" | "touch";
 export type StrokeRoundness = "round" | "sharp";
 export type RoundnessType = ValueOf<typeof ROUNDNESS>;
@@ -72,6 +90,13 @@ type _ExcalidrawElementBase = Readonly<{
       Ordered from deepest to shallowest. */
   groupIds: readonly GroupId[];
   frameId: string | null;
+  /**
+   * Layer the element belongs to. `null`/`undefined` means the implicit base
+   * layer. Layer membership is document data and is shared with collaborators.
+   *
+   * Optional for backwards compatibility with existing element literals.
+   */
+  layerId?: LayerId | null;
   /** other elements that are bound to this element */
   boundElements: readonly BoundElement[] | null;
   /** epoch (ms) timestamp of last element update */
@@ -185,6 +210,21 @@ export type ExcalidrawMagicFrameElement = _ExcalidrawElementBase & {
   name: string | null;
 };
 
+/**
+ * A layer marker. It has no geometry and is never rendered, hit-tested, or
+ * exported. Its position in the elements array defines the layer's z-order
+ * boundary: all of its children come immediately before it.
+ */
+export type ExcalidrawLayerElement = _ExcalidrawElementBase &
+  Readonly<{
+    type: "layer";
+    name: string | null;
+    visible: boolean;
+    /** Layer opacity in the 0..1 range. */
+    opacity: number;
+    blendMode: LayerBlendMode;
+  }>;
+
 export type ExcalidrawFrameLikeElement =
   | ExcalidrawFrameElement
   | ExcalidrawMagicFrameElement;
@@ -230,6 +270,7 @@ export type ExcalidrawElement =
   | ExcalidrawImageElement
   | ExcalidrawFrameElement
   | ExcalidrawMagicFrameElement
+  | ExcalidrawLayerElement
   | ExcalidrawIframeElement
   | ExcalidrawEmbeddableElement;
 

@@ -20,7 +20,9 @@ export const SidebarTrigger = ({
   const setAppState = useExcalidrawSetAppState();
   const appState = useUIAppState();
 
-  const isOpen = appState.openSidebar?.name === name;
+  const isOpen =
+    appState.openSidebar?.name === name &&
+    (!tab || appState.openSidebar?.tab === tab);
 
   return (
     <button
