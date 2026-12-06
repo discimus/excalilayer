@@ -106,3 +106,26 @@ mode controls.
   base layer is materialized.
 - Clients that do not know `type: "layer"` drop the markers on restore; content
   is preserved, but layer structure is lost.
+
+## Minimap
+
+The minimap (`packages/excalidraw/components/MiniMap/`) shows a miniature of the
+visible layers of the active board and a rectangle for the current viewport.
+
+- `helpers.ts` owns all geometry: content bounds, scene↔minimap transforms,
+  viewport scene bounds, and clamping the viewport rectangle to the minimap.
+- `render.ts` is a deliberately simplified renderer. It paints element bounds
+  (rectangles, ellipses, diamonds, polylines) instead of calling the full
+  Excalidraw renderer, so it does not load fonts or images and stays cheap.
+- `MiniMap.tsx` renders into an offscreen canvas, stores the result as a data
+  URL, and only refreshes when the scene nonce changes. Rendering is paused
+  while the user is actively drawing/resizing to avoid per-frame work.
+- Clicking or dragging the map centers the viewport. The viewport rectangle is
+  clamped to keep it visible; when the real viewport lies outside the drawn
+  content, a dashed rect and a directional arrow indicate the direction.
+- The minimap excludes hidden layers, is hidden on phones
+  (`formFactor === "phone"`), and can be collapsed. It is gated by the
+  `MINIMAP` feature flag and `defaultUIEnabled`.
+
+Known limitations: rotated elements are drawn as axis-aligned shapes, and
+images/text are drawn as translucent placeholders.

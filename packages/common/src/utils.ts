@@ -1191,12 +1191,14 @@ export const reduceToCommonValue = <T, R = T>(
 type FEATURE_FLAGS = {
   COMPLEX_BINDINGS: boolean;
   LAYERS: boolean;
+  MINIMAP: boolean;
 };
 
 const FEATURE_FLAGS_STORAGE_KEY = "excalidraw-feature-flags";
 const DEFAULT_FEATURE_FLAGS: FEATURE_FLAGS = {
   COMPLEX_BINDINGS: false,
   LAYERS: true,
+  MINIMAP: true,
 };
 let featureFlags: FEATURE_FLAGS | null = null;
 
@@ -1208,7 +1210,7 @@ export const getFeatureFlag = <F extends keyof FEATURE_FLAGS>(
       const serializedFlags = localStorage.getItem(FEATURE_FLAGS_STORAGE_KEY);
       if (serializedFlags) {
         const flags = JSON.parse(serializedFlags);
-        featureFlags = flags ?? DEFAULT_FEATURE_FLAGS;
+        featureFlags = { ...DEFAULT_FEATURE_FLAGS, ...(flags ?? {}) };
       }
     } catch {}
   }

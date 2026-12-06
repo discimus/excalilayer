@@ -799,6 +799,13 @@
     "blendMode_darken": "Darken",
     "blendMode_lighten": "Lighten"
   },
+  "minimap": {
+    "title": "Minimap",
+    "collapse": "Hide minimap",
+    "expand": "Show minimap",
+    "empty": "Nothing drawn yet",
+    "outside": "Viewport is outside the drawn content"
+  },
   "keys": {
     "ctrl": "Ctrl",
     "option": "Option",

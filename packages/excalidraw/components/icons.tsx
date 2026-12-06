@@ -2008,6 +2008,16 @@ export const layersIcon = createIcon(
   tablerIconProps,
 );
 
+export const minimapIcon = createIcon(
+  <g strokeWidth={1.5}>
+    <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
+    <path d="M4 5l5 -2l6 2l5 -2v16l-5 2l-6 -2l-5 2z"></path>
+    <path d="M9 3v16"></path>
+    <path d="M15 5v16"></path>
+  </g>,
+  tablerIconProps,
+);
+
 export const mermaidLogoIcon = createIcon(
   <path
     fill="currentColor"

@@ -1,0 +1,225 @@
+import { clamp } from "@excalidraw/math";
+import { viewportCoordsToSceneCoords } from "@excalidraw/common";
+import {
+  getCommonBounds,
+  isElementInVisibleLayer,
+  isLayerElement,
+} from "@excalidraw/element";
+
+import type { Bounds } from "@excalidraw/common";
+import type {
+  ElementsMap,
+  ExcalidrawElement,
+  NonDeletedExcalidrawElement,
+} from "@excalidraw/element/types";
+
+import type { AppState } from "../../types";
+
+export type MiniMapTransform = {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  bounds: Bounds;
+};
+
+export type MiniMapViewportRect = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  outside: "left" | "right" | "up" | "down" | null;
+  raw: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  };
+};
+
+/**
+ * Elements that participate in the minimap. Hidden layers (and, in the
+ * future, inactive boards) are excluded, just like on the main canvas.
+ */
+export const getMiniMapElements = (
+  elements: readonly NonDeletedExcalidrawElement[],
+  elementsMap: ElementsMap,
+): NonDeletedExcalidrawElement[] =>
+  elements.filter(
+    (element) =>
+      !isLayerElement(element) && isElementInVisibleLayer(element, elementsMap),
+  );
+
+export const getMiniMapBounds = (
+  elements: readonly ExcalidrawElement[],
+  elementsMap: ElementsMap,
+): Bounds | null => {
+  if (!elements.length) {
+    return null;
+  }
+
+  const bounds = getCommonBounds(elements, elementsMap);
+  const width = bounds[2] - bounds[0];
+  const height = bounds[3] - bounds[1];
+
+  if (!Number.isFinite(width) || !Number.isFinite(height)) {
+    return null;
+  }
+
+  if (width <= 0 && height <= 0) {
+    return null;
+  }
+
+  return bounds;
+};
+
+export const getMiniMapTransform = ({
+  bounds,
+  width,
+  height,
+  padding,
+}: {
+  bounds: Bounds;
+  width: number;
+  height: number;
+  padding: number;
+}): MiniMapTransform => {
+  const contentWidth = Math.max(bounds[2] - bounds[0], 0.0001);
+  const contentHeight = Math.max(bounds[3] - bounds[1], 0.0001);
+  const availableWidth = Math.max(width - padding * 2, 1);
+  const availableHeight = Math.max(height - padding * 2, 1);
+  const scale = Math.min(
+    availableWidth / contentWidth,
+    availableHeight / contentHeight,
+  );
+  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+
+  return {
+    scale: safeScale,
+    offsetX: (width - contentWidth * safeScale) / 2,
+    offsetY: (height - contentHeight * safeScale) / 2,
+    bounds,
+  };
+};
+
+export const sceneToMiniMap = (
+  point: { x: number; y: number },
+  transform: MiniMapTransform,
+) => ({
+  x: transform.offsetX + (point.x - transform.bounds[0]) * transform.scale,
+  y: transform.offsetY + (point.y - transform.bounds[1]) * transform.scale,
+});
+
+export const sceneBoundsToMiniMap = (
+  bounds: Bounds,
+  transform: MiniMapTransform,
+) => {
+  const topLeft = sceneToMiniMap({ x: bounds[0], y: bounds[1] }, transform);
+  const bottomRight = sceneToMiniMap({ x: bounds[2], y: bounds[3] }, transform);
+  return {
+    left: Math.min(topLeft.x, bottomRight.x),
+    top: Math.min(topLeft.y, bottomRight.y),
+    right: Math.max(topLeft.x, bottomRight.x),
+    bottom: Math.max(topLeft.y, bottomRight.y),
+  };
+};
+
+export const miniMapToScene = (
+  point: { x: number; y: number },
+  transform: MiniMapTransform,
+) => ({
+  x: (point.x - transform.offsetX) / transform.scale + transform.bounds[0],
+  y: (point.y - transform.offsetY) / transform.scale + transform.bounds[1],
+});
+
+export const getViewportSceneBounds = (
+  appState: Pick<
+    AppState,
+    | "width"
+    | "height"
+    | "offsetLeft"
+    | "offsetTop"
+    | "scrollX"
+    | "scrollY"
+    | "zoom"
+  >,
+): Bounds => {
+  const topLeft = viewportCoordsToSceneCoords(
+    {
+      clientX: appState.offsetLeft,
+      clientY: appState.offsetTop,
+    },
+    appState,
+  );
+  const bottomRight = viewportCoordsToSceneCoords(
+    {
+      clientX: appState.offsetLeft + appState.width,
+      clientY: appState.offsetTop + appState.height,
+    },
+    appState,
+  );
+
+  return [topLeft.x, topLeft.y, bottomRight.x, bottomRight.y];
+};
+
+export const getViewportMiniMapRect = ({
+  appState,
+  transform,
+  width,
+  height,
+}: {
+  appState: Parameters<typeof getViewportSceneBounds>[0];
+  transform: MiniMapTransform;
+  width: number;
+  height: number;
+}): MiniMapViewportRect => {
+  const raw = sceneBoundsToMiniMap(getViewportSceneBounds(appState), transform);
+  const left = clamp(raw.left, 0, width);
+  const top = clamp(raw.top, 0, height);
+  const right = clamp(raw.right, 0, width);
+  const bottom = clamp(raw.bottom, 0, height);
+
+  const outside =
+    raw.right < 0
+      ? "left"
+      : raw.left > width
+      ? "right"
+      : raw.bottom < 0
+      ? "up"
+      : raw.top > height
+      ? "down"
+      : null;
+
+  return {
+    left,
+    top,
+    // Keep the viewport visible even when it is tiny at the current zoom.
+    width: Math.max(right - left, 2),
+    height: Math.max(bottom - top, 2),
+    outside,
+    raw,
+  };
+};
+
+/** Clamps a scene point to the content bounds before centering the viewport. */
+export const clampScenePointToBounds = (
+  point: { x: number; y: number },
+  bounds: Bounds,
+) => ({
+  x: clamp(point.x, bounds[0], bounds[2]),
+  y: clamp(point.y, bounds[1], bounds[3]),
+});
+
+export const getViewportRectForCenter = (
+  point: { x: number; y: number },
+  appState: Pick<AppState, "width" | "height" | "zoom">,
+) => {
+  const width = appState.width / appState.zoom.value;
+  const height = appState.height / appState.zoom.value;
+
+  return {
+    x: point.x - width / 2,
+    y: point.y - height / 2,
+    width,
+    height,
+  };
+};
