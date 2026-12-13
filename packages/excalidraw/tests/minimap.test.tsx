@@ -18,15 +18,19 @@ import {
 
 import { Excalidraw, MainMenu } from "../index";
 import { getDefaultAppState } from "../appState";
+import { MiniMapCenterAnimator } from "../components/MiniMap/centerAnimator";
 import {
   getMiniMapBounds,
+  getMiniMapDragDelta,
   getMiniMapElements,
   getMiniMapTransform,
   getMiniMapZoomUpdate,
+  getScrollForSceneCenter,
   getViewportMiniMapRect,
   getViewportSceneBounds,
   miniMapToScene,
   sceneToMiniMap,
+  smoothTowards,
 } from "../components/MiniMap/helpers";
 import { renderMiniMapElements } from "../components/MiniMap/render";
 import { minimapZoomAtom } from "../components/MiniMap/state";
@@ -43,6 +47,7 @@ import {
   waitFor,
 } from "./test-utils";
 
+import type { MiniMapTransform } from "../components/MiniMap/helpers";
 import type { AppState } from "../types";
 
 const { h } = window;
@@ -165,6 +170,142 @@ describe("minimap helpers", () => {
     expect(rect.outside).toBe("right");
     expect(rect.left).toBe(220);
     expect(rect.top).toBe(150);
+  });
+});
+
+describe("minimap drag motion", () => {
+  const transform: MiniMapTransform = {
+    scale: 0.5,
+    offsetX: 0,
+    offsetY: 0,
+    bounds: [0, 0, 1000, 1000],
+  };
+
+  const createFrameScheduler = () => {
+    let nextId = 1;
+    let pending: { id: number; callback: (time: number) => void } | null = null;
+    return {
+      scheduler: {
+        request: (callback: (time: number) => void) => {
+          pending = { id: nextId++, callback };
+          return pending.id;
+        },
+        cancel: (id: number) => {
+          if (pending?.id === id) {
+            pending = null;
+          }
+        },
+      },
+      hasPending: () => pending !== null,
+      flush: (time: number) => {
+        const current = pending;
+        pending = null;
+        current?.callback(time);
+      },
+    };
+  };
+
+  it("scales pointer travel by the minimap scale and the gain", () => {
+    expect(
+      getMiniMapDragDelta({ dx: 10, dy: -5, transform, gain: 0.4 }),
+    ).toEqual({ x: 8, y: -4 });
+  });
+
+  it("eases toward the target without overshooting", () => {
+    const target = { x: 100, y: 0 };
+    let point = { x: 0, y: 0 };
+    for (let i = 0; i < 100; i++) {
+      const next = smoothTowards(point, target, 16, 100);
+      expect(next.x).toBeGreaterThanOrEqual(point.x);
+      expect(next.x).toBeLessThanOrEqual(target.x);
+      point = next;
+    }
+    expect(point.x).toBeGreaterThan(99);
+  });
+
+  it("does not depend on the frame rate", () => {
+    const start = { x: 0, y: 0 };
+    const target = { x: 100, y: 0 };
+    const twoSmall = smoothTowards(
+      smoothTowards(start, target, 16, 100),
+      target,
+      16,
+      100,
+    );
+    const oneLarge = smoothTowards(start, target, 32, 100);
+    expect(twoSmall.x).toBeCloseTo(oneLarge.x);
+  });
+
+  it("keeps the point at the canvas center", () => {
+    const appState = {
+      ...getDefaultAppState(),
+      width: 800,
+      height: 600,
+      offsetLeft: 40,
+      offsetTop: 20,
+      scrollX: 0,
+      scrollY: 0,
+      zoom: { value: getNormalizedZoom(2) },
+    } as AppState;
+    const point = { x: 123, y: -45 };
+
+    const scroll = getScrollForSceneCenter(point, appState);
+    const centered = viewportCoordsToSceneCoords(
+      { clientX: 40 + 800 / 2, clientY: 20 + 600 / 2 },
+      { ...appState, ...scroll },
+    );
+
+    expect(centered.x).toBeCloseTo(point.x);
+    expect(centered.y).toBeCloseTo(point.y);
+  });
+
+  it("glides to the goal over frames and settles exactly on it", () => {
+    const frames = createFrameScheduler();
+    const applied: { x: number; y: number }[] = [];
+    const animator = new MiniMapCenterAnimator(frames.scheduler, (point) =>
+      applied.push(point),
+    );
+
+    animator.sync({ x: 0, y: 0 });
+    expect(applied).toHaveLength(0);
+
+    animator.glideTo({ x: 100, y: 0 });
+    expect(frames.hasPending()).toBe(true);
+
+    let time = 0;
+    let steps = 0;
+    while (frames.hasPending() && steps < 1000) {
+      time += 16;
+      frames.flush(time);
+      steps++;
+    }
+
+    expect(frames.hasPending()).toBe(false);
+    expect(applied.length).toBeGreaterThan(1);
+    expect(applied[0].x).toBeGreaterThan(0);
+    expect(applied[0].x).toBeLessThan(100);
+    expect(applied[applied.length - 1]).toEqual({ x: 100, y: 0 });
+    for (let i = 1; i < applied.length; i++) {
+      expect(applied[i].x).toBeGreaterThanOrEqual(applied[i - 1].x);
+    }
+  });
+
+  it("stops scheduling frames when cancelled or disposed", () => {
+    const frames = createFrameScheduler();
+    const applied: { x: number; y: number }[] = [];
+    const animator = new MiniMapCenterAnimator(frames.scheduler, (point) =>
+      applied.push(point),
+    );
+
+    animator.sync({ x: 0, y: 0 });
+    animator.glideTo({ x: 100, y: 0 });
+    animator.cancel();
+    expect(frames.hasPending()).toBe(false);
+
+    animator.glideTo({ x: 100, y: 0 });
+    animator.dispose();
+    expect(frames.hasPending()).toBe(false);
+    expect(applied).toHaveLength(0);
   });
 });
 

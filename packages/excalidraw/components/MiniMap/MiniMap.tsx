@@ -13,12 +13,15 @@ import { withBatchedUpdates } from "../../reactUtils";
 import { useApp, useEditorInterface, useExcalidrawAppState } from "../App";
 import { collapseDownIcon, minimapIcon } from "../icons";
 
+import { MiniMapCenterAnimator } from "./centerAnimator";
 import {
   clampScenePointToBounds,
   getMiniMapBounds,
+  getMiniMapDragDelta,
   getMiniMapElements,
   getMiniMapTransform,
   getMiniMapZoomUpdate,
+  getScrollForSceneCenter,
   getViewportMiniMapRect,
   getViewportRectForCenter,
   miniMapToScene,
@@ -28,9 +31,13 @@ import { useMinimapZoomPreference } from "./state";
 
 import "./MiniMap.scss";
 
+import type { ScenePoint } from "./helpers";
+
 const MINIMAP_WIDTH = 220;
 const MINIMAP_HEIGHT = 150;
 const MINIMAP_PADDING = 8;
+/** Share of the pointer's travel the viewport follows while dragging. */
+const MINIMAP_DRAG_GAIN = 0.6;
 
 export const MiniMap = () => {
   const app = useApp();
@@ -42,10 +49,29 @@ export const MiniMap = () => {
   const mapRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
     pointerId: number;
-    raf: number | null;
     clientX: number;
     clientY: number;
   } | null>(null);
+
+  const centerAnimator = useMemo(
+    () =>
+      new MiniMapCenterAnimator(
+        {
+          request: (callback) =>
+            app.ownerWindow.requestAnimationFrame(callback),
+          cancel: (id) => app.ownerWindow.cancelAnimationFrame(id),
+        },
+        (point) =>
+          app.viewport.translate((state) =>
+            state.width && state.height
+              ? getScrollForSceneCenter(point, state)
+              : null,
+          ),
+      ),
+    [app],
+  );
+
+  useEffect(() => () => centerAnimator.dispose(), [centerAnimator]);
 
   const sceneNonce = app.scene.getSceneNonce();
   const elementsMap = app.scene.getNonDeletedElementsMap();
@@ -136,22 +162,16 @@ export const MiniMap = () => {
     transform,
   ]);
 
-  const centerViewportAt = useCallback(
-    (clientX: number, clientY: number) => {
+  const getScenePointAt = useCallback(
+    (clientX: number, clientY: number): ScenePoint | null => {
       const map = mapRef.current;
-      if (
-        !map ||
-        !transform ||
-        !bounds ||
-        !appState.width ||
-        !appState.height
-      ) {
-        return;
+      if (!map || !transform) {
+        return null;
       }
 
       const rect = map.getBoundingClientRect();
       if (!rect.width || !rect.height) {
-        return;
+        return null;
       }
 
       const miniPoint = {
@@ -166,10 +186,20 @@ export const MiniMap = () => {
           MINIMAP_HEIGHT,
         ),
       };
-      const scenePoint = clampScenePointToBounds(
+
+      return clampScenePointToBounds(
         miniMapToScene(miniPoint, transform),
         transform.bounds,
       );
+    },
+    [transform],
+  );
+
+  const centerViewportAt = useCallback(
+    (scenePoint: ScenePoint) => {
+      if (!appState.width || !appState.height) {
+        return;
+      }
 
       app.viewport.setViewport({
         target: getViewportRectForCenter(scenePoint, appState),
@@ -177,33 +207,7 @@ export const MiniMap = () => {
         animation: false,
       });
     },
-    [app.viewport, appState, bounds, transform],
-  );
-
-  const scheduleCenter = useCallback(
-    (clientX: number, clientY: number) => {
-      const drag = dragRef.current;
-      if (!drag) {
-        return;
-      }
-
-      drag.clientX = clientX;
-      drag.clientY = clientY;
-
-      if (drag.raf !== null) {
-        return;
-      }
-
-      drag.raf = app.ownerWindow.requestAnimationFrame(() => {
-        const currentDrag = dragRef.current;
-        if (!currentDrag) {
-          return;
-        }
-        currentDrag.raf = null;
-        centerViewportAt(currentDrag.clientX, currentDrag.clientY);
-      });
-    },
-    [app.ownerWindow, centerViewportAt],
+    [app.viewport, appState],
   );
 
   const handlePointerDown = useCallback(
@@ -213,15 +217,21 @@ export const MiniMap = () => {
       }
       event.preventDefault();
 
+      const scenePoint = getScenePointAt(event.clientX, event.clientY);
+      if (!scenePoint) {
+        return;
+      }
+
       const pointerId = event.pointerId;
       dragRef.current = {
         pointerId,
-        raf: null,
         clientX: event.clientX,
         clientY: event.clientY,
       };
 
-      centerViewportAt(event.clientX, event.clientY);
+      // A click jumps to the point; only the movement after it is relative.
+      centerViewportAt(scenePoint);
+      centerAnimator.sync(scenePoint);
 
       try {
         if (event.currentTarget.setPointerCapture) {
@@ -231,46 +241,57 @@ export const MiniMap = () => {
         // Pointer capture can fail for a pointer that already ended.
       }
     },
-    [centerViewportAt],
+    [centerAnimator, centerViewportAt, getScenePointAt],
   );
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragRef.current) {
+      const drag = dragRef.current;
+      const map = mapRef.current;
+      const goal = centerAnimator.goal;
+      if (!drag || !map || !transform || !goal) {
         return;
       }
       event.preventDefault();
-      scheduleCenter(event.clientX, event.clientY);
+
+      const rect = map.getBoundingClientRect();
+      if (!rect.width || !rect.height) {
+        return;
+      }
+
+      const delta = getMiniMapDragDelta({
+        dx: ((event.clientX - drag.clientX) * MINIMAP_WIDTH) / rect.width,
+        dy: ((event.clientY - drag.clientY) * MINIMAP_HEIGHT) / rect.height,
+        transform,
+        gain: MINIMAP_DRAG_GAIN,
+      });
+      drag.clientX = event.clientX;
+      drag.clientY = event.clientY;
+
+      centerAnimator.glideTo(
+        clampScenePointToBounds(
+          { x: goal.x + delta.x, y: goal.y + delta.y },
+          transform.bounds,
+        ),
+      );
     },
-    [scheduleCenter],
+    [centerAnimator, transform],
   );
 
+  // The glide keeps settling after release; only the pointer ends here.
   const stopDragging = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (!drag) {
         return;
       }
-      if (drag.raf !== null) {
-        app.ownerWindow.cancelAnimationFrame(drag.raf);
-      }
       dragRef.current = null;
       if (event.currentTarget.hasPointerCapture?.(drag.pointerId)) {
         event.currentTarget.releasePointerCapture(drag.pointerId);
       }
     },
-    [app.ownerWindow],
+    [],
   );
-
-  useEffect(() => {
-    return () => {
-      const drag = dragRef.current;
-      if (drag?.raf != null) {
-        app.ownerWindow.cancelAnimationFrame(drag.raf);
-      }
-      dragRef.current = null;
-    };
-  }, [app.ownerWindow]);
 
   useEffect(() => {
     const map = mapRef.current;

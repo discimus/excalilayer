@@ -20,6 +20,8 @@ import {
 
 import type { AppState } from "../../types";
 
+export type ScenePoint = { x: number; y: number };
+
 export type MiniMapTransform = {
   scale: number;
   offsetX: number;
@@ -212,6 +214,56 @@ export const clampScenePointToBounds = (
 ) => ({
   x: clamp(point.x, bounds[0], bounds[2]),
   y: clamp(point.y, bounds[1], bounds[3]),
+});
+
+/**
+ * Converts a pointer delta on the minimap (minimap px) into a scene delta.
+ * `gain` below 1 makes the viewport trail the pointer, giving finer control
+ * than the 1:1 mapping, which amplifies small moves on large drawings.
+ */
+export const getMiniMapDragDelta = ({
+  dx,
+  dy,
+  transform,
+  gain,
+}: {
+  dx: number;
+  dy: number;
+  transform: MiniMapTransform;
+  gain: number;
+}): ScenePoint => ({
+  x: (dx / transform.scale) * gain,
+  y: (dy / transform.scale) * gain,
+});
+
+/**
+ * Moves `current` toward `target` by an exponential ease whose strength
+ * depends on the elapsed time, so the motion is independent of frame rate.
+ * After `tauMs` the remaining distance is about 37% of the starting one.
+ */
+export const smoothTowards = (
+  current: ScenePoint,
+  target: ScenePoint,
+  elapsedMs: number,
+  tauMs: number,
+): ScenePoint => {
+  if (elapsedMs <= 0) {
+    return current;
+  }
+  const t = 1 - Math.exp(-elapsedMs / tauMs);
+  return {
+    x: current.x + (target.x - current.x) * t,
+    y: current.y + (target.y - current.y) * t,
+  };
+};
+
+/** Scroll that places the given scene point at the center of the canvas. */
+export const getScrollForSceneCenter = (
+  point: ScenePoint,
+  appState: Pick<AppState, "width" | "height" | "zoom">,
+) => ({
+  scrollX: appState.width / appState.zoom.value / 2 - point.x,
+  scrollY: appState.height / appState.zoom.value / 2 - point.y,
 });
 
 /**
