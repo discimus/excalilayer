@@ -1,4 +1,4 @@
-import { applyDarkModeFilter, THEME } from "@excalidraw/common";
+import { applyDarkModeFilter, COLOR_PALETTE, THEME } from "@excalidraw/common";
 import {
   getElementBounds,
   getLayerForElement,
@@ -19,10 +19,16 @@ const MAX_LINEAR_POINTS = 64;
 const isTransparent = (color: string | undefined) =>
   !color || color === "transparent" || color === "rgba(0,0,0,0)";
 
+// Images (and other elements with no usable color) have both stroke and
+// background set to `transparent`. Painting with that color draws nothing, so
+// fall back to a neutral gray to keep their bounds visible in the minimap.
+const PLACEHOLDER_COLOR = COLOR_PALETTE.gray[3];
+
 const getElementColor = (element: ExcalidrawElement, theme: Theme) => {
   const hasFill = !isTransparent(element.backgroundColor);
+  const color = hasFill ? element.backgroundColor : element.strokeColor;
   return applyDarkModeFilter(
-    hasFill ? element.backgroundColor : element.strokeColor,
+    isTransparent(color) ? PLACEHOLDER_COLOR : color,
     theme === THEME.DARK,
   );
 };
@@ -126,8 +132,18 @@ export const renderMiniMapElements = ({
     }
 
     if (isImageElement(element)) {
-      ctx.globalAlpha = Math.min(alpha, 0.5);
+      // Images are not loaded into the minimap; draw a placeholder rectangle
+      // with the image's bounds (cropped size included) plus an outline, so it
+      // reads as an image instead of an empty area.
+      ctx.globalAlpha = Math.min(alpha, 0.45);
       ctx.fillRect(left, top, width, height);
+      ctx.globalAlpha = Math.min(alpha, 0.85);
+      ctx.strokeRect(
+        left + 0.5,
+        top + 0.5,
+        Math.max(width - 1, 0),
+        Math.max(height - 1, 0),
+      );
       ctx.restore();
       continue;
     }

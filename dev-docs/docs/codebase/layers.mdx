@@ -117,6 +117,8 @@ visible layers of the active board and a rectangle for the current viewport.
 - `render.ts` is a deliberately simplified renderer. It paints element bounds
   (rectangles, ellipses, diamonds, polylines) instead of calling the full
   Excalidraw renderer, so it does not load fonts or images and stays cheap.
+  Images are drawn as a neutral gray placeholder with an outline, sized to the
+  image bounds, so they remain locatable without loading their files.
 - `MiniMap.tsx` renders into an offscreen canvas, stores the result as a data
   URL, and only refreshes when the scene nonce changes. Rendering is paused
   while the user is actively drawing/resizing to avoid per-frame work.

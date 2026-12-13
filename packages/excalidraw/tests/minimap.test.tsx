@@ -1,8 +1,12 @@
 import React from "react";
 import { vi } from "vitest";
 
-import { reseed } from "@excalidraw/common";
-import { newElement, newLayerElement } from "@excalidraw/element";
+import { COLOR_PALETTE, reseed, THEME } from "@excalidraw/common";
+import {
+  newElement,
+  newImageElement,
+  newLayerElement,
+} from "@excalidraw/element";
 
 import { Excalidraw } from "../index";
 import { getDefaultAppState } from "../appState";
@@ -15,6 +19,7 @@ import {
   miniMapToScene,
   sceneToMiniMap,
 } from "../components/MiniMap/helpers";
+import { renderMiniMapElements } from "../components/MiniMap/render";
 
 import { API } from "./helpers/api";
 import {
@@ -145,6 +150,137 @@ describe("minimap helpers", () => {
     expect(rect.outside).toBe("right");
     expect(rect.left).toBe(220);
     expect(rect.top).toBe(150);
+  });
+});
+
+describe("renderMiniMapElements", () => {
+  type RecordedCall = {
+    op: "fillRect" | "strokeRect";
+    args: [number, number, number, number];
+    fillStyle: string;
+    globalAlpha: number;
+  };
+
+  const createRecordingContext = () => {
+    const calls: RecordedCall[] = [];
+    const ctx = {
+      fillStyle: "",
+      strokeStyle: "",
+      globalAlpha: 1,
+      lineWidth: 1,
+      setLineDash: () => {},
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      closePath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      ellipse: () => {},
+      fill: () => {},
+      stroke: () => {},
+      fillRect: (x: number, y: number, width: number, height: number) => {
+        calls.push({
+          op: "fillRect",
+          args: [x, y, width, height],
+          fillStyle: String(ctx.fillStyle),
+          globalAlpha: ctx.globalAlpha,
+        });
+      },
+      strokeRect: (x: number, y: number, width: number, height: number) => {
+        calls.push({
+          op: "strokeRect",
+          args: [x, y, width, height],
+          fillStyle: String(ctx.fillStyle),
+          globalAlpha: ctx.globalAlpha,
+        });
+      },
+    };
+
+    return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
+  };
+
+  const renderImage = (theme: typeof THEME.LIGHT | typeof THEME.DARK) => {
+    const image = newImageElement({
+      type: "image",
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 30,
+    });
+    const elementsMap = new Map([[image.id, image]]);
+    const bounds = getMiniMapBounds([image], elementsMap as any)!;
+    const transform = getMiniMapTransform({
+      bounds,
+      width: 220,
+      height: 150,
+      padding: 8,
+    });
+    const { ctx, calls } = createRecordingContext();
+
+    renderMiniMapElements({
+      ctx,
+      elements: [image],
+      elementsMap: elementsMap as any,
+      transform,
+      theme,
+    });
+
+    return { calls, transform };
+  };
+
+  it("draws images as a visible placeholder sized to their bounds", () => {
+    const { calls, transform } = renderImage(THEME.LIGHT);
+
+    const fill = calls.find((call) => call.op === "fillRect");
+    expect(fill).toBeDefined();
+    expect(fill!.args[0]).toBeCloseTo(transform.offsetX);
+    expect(fill!.args[1]).toBeCloseTo(transform.offsetY);
+    expect(fill!.args[2]).toBeCloseTo(40 * transform.scale);
+    expect(fill!.args[3]).toBeCloseTo(30 * transform.scale);
+    expect(fill!.fillStyle).toBe(COLOR_PALETTE.gray[3]);
+    expect(fill!.globalAlpha).toBeGreaterThan(0);
+
+    const outline = calls.find((call) => call.op === "strokeRect");
+    expect(outline).toBeDefined();
+    expect(outline!.globalAlpha).toBeGreaterThan(fill!.globalAlpha);
+  });
+
+  it("keeps an image placeholder visible in dark mode", () => {
+    const { calls } = renderImage(THEME.DARK);
+
+    const fill = calls.find((call) => call.op === "fillRect");
+    expect(fill).toBeDefined();
+    expect(fill!.fillStyle).not.toBe("transparent");
+    expect(fill!.fillStyle).not.toBe("rgba(0,0,0,0)");
+  });
+
+  it("keeps element colors when a fill is defined", () => {
+    const rectangle = newElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      backgroundColor: "#ff0000",
+    });
+    const elementsMap = new Map([[rectangle.id, rectangle]]);
+    const transform = getMiniMapTransform({
+      bounds: getMiniMapBounds([rectangle], elementsMap as any)!,
+      width: 220,
+      height: 150,
+      padding: 8,
+    });
+    const { ctx, calls } = createRecordingContext();
+
+    renderMiniMapElements({
+      ctx,
+      elements: [rectangle],
+      elementsMap: elementsMap as any,
+      transform,
+      theme: THEME.LIGHT,
+    });
+
+    expect(calls[0]?.fillStyle).toBe("#ff0000");
   });
 });
 
