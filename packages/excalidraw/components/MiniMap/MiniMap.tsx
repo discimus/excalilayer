@@ -17,7 +17,6 @@ import { MiniMapCenterAnimator } from "./centerAnimator";
 import {
   clampScenePointToBounds,
   getMiniMapBounds,
-  getMiniMapDragDelta,
   getMiniMapElements,
   getMiniMapTransform,
   getMiniMapZoomUpdate,
@@ -36,8 +35,6 @@ import type { ScenePoint } from "./helpers";
 const MINIMAP_WIDTH = 220;
 const MINIMAP_HEIGHT = 150;
 const MINIMAP_PADDING = 8;
-/** Share of the pointer's travel the viewport follows while dragging. */
-const MINIMAP_DRAG_GAIN = 0.6;
 
 export const MiniMap = () => {
   const app = useApp();
@@ -47,11 +44,7 @@ export const MiniMap = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{
-    pointerId: number;
-    clientX: number;
-    clientY: number;
-  } | null>(null);
+  const dragRef = useRef<{ pointerId: number } | null>(null);
 
   const centerAnimator = useMemo(
     () =>
@@ -223,13 +216,8 @@ export const MiniMap = () => {
       }
 
       const pointerId = event.pointerId;
-      dragRef.current = {
-        pointerId,
-        clientX: event.clientX,
-        clientY: event.clientY,
-      };
+      dragRef.current = { pointerId };
 
-      // A click jumps to the point; only the movement after it is relative.
       centerViewportAt(scenePoint);
       centerAnimator.sync(scenePoint);
 
@@ -246,36 +234,19 @@ export const MiniMap = () => {
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      const drag = dragRef.current;
-      const map = mapRef.current;
-      const goal = centerAnimator.goal;
-      if (!drag || !map || !transform || !goal) {
+      if (!dragRef.current) {
         return;
       }
       event.preventDefault();
 
-      const rect = map.getBoundingClientRect();
-      if (!rect.width || !rect.height) {
-        return;
+      // Absolute: the goal is the scene point under the pointer, so the glide
+      // ends where the pointer is, just lagging it by the smoothing time.
+      const scenePoint = getScenePointAt(event.clientX, event.clientY);
+      if (scenePoint) {
+        centerAnimator.glideTo(scenePoint);
       }
-
-      const delta = getMiniMapDragDelta({
-        dx: ((event.clientX - drag.clientX) * MINIMAP_WIDTH) / rect.width,
-        dy: ((event.clientY - drag.clientY) * MINIMAP_HEIGHT) / rect.height,
-        transform,
-        gain: MINIMAP_DRAG_GAIN,
-      });
-      drag.clientX = event.clientX;
-      drag.clientY = event.clientY;
-
-      centerAnimator.glideTo(
-        clampScenePointToBounds(
-          { x: goal.x + delta.x, y: goal.y + delta.y },
-          transform.bounds,
-        ),
-      );
     },
-    [centerAnimator, transform],
+    [centerAnimator, getScenePointAt],
   );
 
   // The glide keeps settling after release; only the pointer ends here.

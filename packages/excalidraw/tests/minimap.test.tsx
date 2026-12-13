@@ -21,7 +21,6 @@ import { getDefaultAppState } from "../appState";
 import { MiniMapCenterAnimator } from "../components/MiniMap/centerAnimator";
 import {
   getMiniMapBounds,
-  getMiniMapDragDelta,
   getMiniMapElements,
   getMiniMapTransform,
   getMiniMapZoomUpdate,
@@ -205,10 +204,31 @@ describe("minimap drag motion", () => {
     };
   };
 
-  it("scales pointer travel by the minimap scale and the gain", () => {
-    expect(
-      getMiniMapDragDelta({ dx: 10, dy: -5, transform, gain: 0.4 }),
-    ).toEqual({ x: 8, y: -4 });
+  it("maps the pointer to the scene point under it, with no gain", () => {
+    const point = miniMapToScene({ x: 110, y: 75 }, transform);
+    expect(point).toEqual({ x: 220, y: 150 });
+    expect(sceneToMiniMap(point, transform)).toEqual({ x: 110, y: 75 });
+  });
+
+  it("settles on the pointer position after the glide", () => {
+    const frames = createFrameScheduler();
+    const applied: { x: number; y: number }[] = [];
+    const animator = new MiniMapCenterAnimator(frames.scheduler, (point) =>
+      applied.push(point),
+    );
+    const release = { x: 400, y: 300 };
+
+    animator.sync({ x: 0, y: 0 });
+    animator.glideTo({ x: 200, y: 100 });
+    animator.glideTo(release);
+
+    let time = 0;
+    while (frames.hasPending()) {
+      time += 16;
+      frames.flush(time);
+    }
+
+    expect(applied[applied.length - 1]).toEqual(release);
   });
 
   it("eases toward the target without overshooting", () => {

@@ -122,10 +122,10 @@ visible layers of the active board and a rectangle for the current viewport.
 - `MiniMap.tsx` renders into an offscreen canvas, stores the result as a data
   URL, and only refreshes when the scene nonce changes. Rendering is paused
   while the user is actively drawing/resizing to avoid per-frame work.
-- Clicking the map jumps the viewport to that point. Dragging is relative: the
-  viewport moves by a fraction of the pointer travel (`MINIMAP_DRAG_GAIN`) and
-  eases toward its goal (`centerAnimator.ts`, `DRAG_GLIDE_TAU_MS`), so it
-  settles smoothly after release and does not depend on frame rate. The viewport
+- Clicking or dragging the map centers the viewport on the scene point under
+  the pointer. The viewport eases toward that point (`centerAnimator.ts`,
+  `DRAG_GLIDE_TAU_MS`), lagging the pointer briefly and ending exactly on it,
+  independent of frame rate. The viewport
   rectangle is clamped to keep it visible; when the real viewport lies outside
   the drawn content, a dashed rect and a directional arrow indicate the direction.
 - Scrolling vertically over the map zooms the board around the viewport

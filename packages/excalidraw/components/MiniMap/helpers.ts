@@ -217,26 +217,6 @@ export const clampScenePointToBounds = (
 });
 
 /**
- * Converts a pointer delta on the minimap (minimap px) into a scene delta.
- * `gain` below 1 makes the viewport trail the pointer, giving finer control
- * than the 1:1 mapping, which amplifies small moves on large drawings.
- */
-export const getMiniMapDragDelta = ({
-  dx,
-  dy,
-  transform,
-  gain,
-}: {
-  dx: number;
-  dy: number;
-  transform: MiniMapTransform;
-  gain: number;
-}): ScenePoint => ({
-  x: (dx / transform.scale) * gain,
-  y: (dy / transform.scale) * gain,
-});
-
-/**
  * Moves `current` toward `target` by an exponential ease whose strength
  * depends on the elapsed time, so the motion is independent of frame rate.
  * After `tauMs` the remaining distance is about 37% of the starting one.

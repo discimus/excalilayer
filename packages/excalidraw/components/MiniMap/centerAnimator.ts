@@ -2,8 +2,8 @@ import { smoothTowards } from "./helpers";
 
 import type { ScenePoint } from "./helpers";
 
-/** Time constant of the drag glide, in ms. */
-export const DRAG_GLIDE_TAU_MS = 100;
+/** Time constant of the drag glide, in ms: the lag behind the pointer. */
+export const DRAG_GLIDE_TAU_MS = 40;
 
 /** Stop gliding once the remaining distance is below this, in scene units. */
 const SETTLE_DISTANCE = 0.5;
@@ -32,10 +32,6 @@ export class MiniMapCenterAnimator {
     private apply: (point: ScenePoint) => void,
     private tauMs = DRAG_GLIDE_TAU_MS,
   ) {}
-
-  get goal(): ScenePoint | null {
-    return this.target;
-  }
 
   /**
    * Aligns the glide with a viewport the caller has already moved to, and
