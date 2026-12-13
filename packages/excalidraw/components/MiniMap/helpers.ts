@@ -1,5 +1,5 @@
 import { clamp } from "@excalidraw/math";
-import { viewportCoordsToSceneCoords } from "@excalidraw/common";
+import { MIN_ZOOM, viewportCoordsToSceneCoords } from "@excalidraw/common";
 import {
   getCommonBounds,
   isElementInVisibleLayer,
@@ -12,6 +12,11 @@ import type {
   ExcalidrawElement,
   NonDeletedExcalidrawElement,
 } from "@excalidraw/element/types";
+
+import {
+  getViewportForZoomWithScrollConstraints,
+  getZoomForWheelDelta,
+} from "../../viewport";
 
 import type { AppState } from "../../types";
 
@@ -208,6 +213,48 @@ export const clampScenePointToBounds = (
   x: clamp(point.x, bounds[0], bounds[2]),
   y: clamp(point.y, bounds[1], bounds[3]),
 });
+
+/**
+ * Wheel zoom over the minimap: keeps the current viewport center anchored
+ * while zooming, reusing the canvas wheel curve and respecting any zoom lock.
+ * Returns `null` when the delta doesn't change the zoom.
+ */
+export const getMiniMapZoomUpdate = ({
+  deltaY,
+  appState,
+}: {
+  deltaY: number;
+  appState: AppState;
+}) => {
+  if (!deltaY) {
+    return null;
+  }
+
+  const minZoom = appState.scrollConstraints?.lockZoom
+    ? appState.scrollConstraints.zoom
+    : MIN_ZOOM;
+  const nextZoom = getZoomForWheelDelta({
+    deltaY,
+    zoom: appState.zoom.value,
+    minZoom,
+  });
+
+  if (nextZoom === appState.zoom.value) {
+    return null;
+  }
+
+  return {
+    ...getViewportForZoomWithScrollConstraints(
+      {
+        viewportX: appState.offsetLeft + appState.width / 2,
+        viewportY: appState.offsetTop + appState.height / 2,
+        nextZoom,
+      },
+      appState,
+    ),
+    shouldCacheIgnoreZoom: true,
+  };
+};
 
 export const getViewportRectForCenter = (
   point: { x: number; y: number },

@@ -45,6 +45,51 @@ type ZoomOptions = {
   nextZoom: NormalizedZoomValue;
 };
 
+/** The viewport state the zoom helpers below read. */
+type ZoomableAppState = Pick<
+  AppState,
+  | "scrollX"
+  | "scrollY"
+  | "zoom"
+  | "width"
+  | "height"
+  | "offsetLeft"
+  | "offsetTop"
+  | "scrollConstraints"
+>;
+
+/**
+ * Maps a wheel delta to the next normalized zoom (positive delta zooms out).
+ * The per-event step is capped at `ZOOM_STEP * 100` and amplified
+ * logarithmically once zoomed in past 100%, matching the canvas wheel zoom.
+ */
+export const getZoomForWheelDelta = ({
+  deltaY,
+  zoom,
+  minZoom = MIN_ZOOM,
+  maxZoom = MAX_ZOOM,
+}: {
+  deltaY: number;
+  zoom: number;
+  minZoom?: number;
+  maxZoom?: number;
+}): NormalizedZoomValue => {
+  const sign = Math.sign(deltaY);
+  const MAX_STEP = ZOOM_STEP * 100;
+  const absDelta = Math.abs(deltaY);
+  const delta = absDelta > MAX_STEP ? MAX_STEP * sign : deltaY;
+
+  let newZoom = zoom - delta / 100;
+  // increase zoom steps the more zoomed-in we are (applies to >100% only)
+  newZoom +=
+    Math.log10(Math.max(1, zoom)) *
+    -sign *
+    // reduced amplification for small deltas (small movements on a trackpad)
+    Math.min(1, absDelta / 20);
+
+  return getNormalizedZoom(clamp(newZoom, minZoom, maxZoom));
+};
+
 export type AnimationOptions = {
   duration?: number;
 };
@@ -203,7 +248,7 @@ export const constrainScrollState = (
 /** private helper. Use {@link getViewportForZoomWithScrollConstraints} instead */
 const getViewportForZoom = (
   { viewportX, viewportY, nextZoom }: ZoomOptions,
-  appState: AppState,
+  appState: ZoomableAppState,
 ): Viewport => {
   const appLayerX = viewportX - appState.offsetLeft;
   const appLayerY = viewportY - appState.offsetTop;
@@ -235,7 +280,7 @@ const getViewportForZoom = (
  */
 export const getViewportForZoomWithScrollConstraints = (
   opts: ZoomOptions,
-  state: AppState,
+  state: ZoomableAppState,
 ): Viewport => {
   const restingViewport = constrainScrollState(state);
   const overscrollX =

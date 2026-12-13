@@ -1206,6 +1206,8 @@ export type AppClassProperties = {
   onInsertElements: App["onInsertElements"];
   onExportImage: App["onExportImage"];
   viewport: App["viewport"];
+  pan: App["pan"];
+  resetShouldCacheIgnoreZoomDebounced: App["resetShouldCacheIgnoreZoomDebounced"];
   addFiles: App["addFiles"];
   addElementsFromPasteOrLibrary: App["addElementsFromPasteOrLibrary"];
   togglePenMode: App["togglePenMode"];

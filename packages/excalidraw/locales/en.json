@@ -197,6 +197,7 @@
     "shapeSwitch": "Switch shape",
     "preferences": "Preferences",
     "preferences_toolLock": "Tool lock",
+    "preferences_minimapZoom": "Zoom with minimap scroll",
     "boxSelectionMode": "Select on",
     "boxSelectionContain": "Wrap",
     "boxSelectionOverlap": "Overlap",

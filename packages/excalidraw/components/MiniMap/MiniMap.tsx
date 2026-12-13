@@ -8,6 +8,7 @@ import { getFeatureFlag } from "@excalidraw/common";
 import { clamp } from "@excalidraw/math";
 
 import { t } from "../../i18n";
+import { withBatchedUpdates } from "../../reactUtils";
 
 import { useApp, useEditorInterface, useExcalidrawAppState } from "../App";
 import { collapseDownIcon, minimapIcon } from "../icons";
@@ -17,11 +18,13 @@ import {
   getMiniMapBounds,
   getMiniMapElements,
   getMiniMapTransform,
+  getMiniMapZoomUpdate,
   getViewportMiniMapRect,
   getViewportRectForCenter,
   miniMapToScene,
 } from "./helpers";
 import { renderMiniMapElements } from "./render";
+import { useMinimapZoomPreference } from "./state";
 
 import "./MiniMap.scss";
 
@@ -33,6 +36,7 @@ export const MiniMap = () => {
   const app = useApp();
   const appState = useExcalidrawAppState();
   const editorInterface = useEditorInterface();
+  const [minimapZoomEnabled] = useMinimapZoomPreference();
   const [collapsed, setCollapsed] = useState(false);
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
@@ -268,6 +272,40 @@ export const MiniMap = () => {
     };
   }, [app.ownerWindow]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) {
+      return;
+    }
+
+    // React registers `onWheel` as a passive root listener, so
+    // `preventDefault()` there is a no-op. The minimap consumes the gesture,
+    // so the listener has to be native and non-passive.
+    const handleWheel = withBatchedUpdates((event: WheelEvent) => {
+      const deltaY = event.deltaY;
+      if (!app.isNavigationEnabled() || !minimapZoomEnabled || !deltaY) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      // A minimap drag or a canvas pan owns the viewport meanwhile.
+      if (dragRef.current || app.pan.isActive()) {
+        return;
+      }
+
+      app.viewport.translate((state) =>
+        getMiniMapZoomUpdate({ deltaY, appState: state }),
+      );
+      app.resetShouldCacheIgnoreZoomDebounced();
+    });
+
+    map.addEventListener("wheel", handleWheel, { passive: false });
+
+    return () => map.removeEventListener("wheel", handleWheel);
+  }, [app, collapsed, minimapZoomEnabled]);
+
   if (!getFeatureFlag("MINIMAP") || editorInterface.formFactor === "phone") {
     return null;
   }
@@ -356,7 +394,6 @@ export const MiniMap = () => {
         onPointerMove={handlePointerMove}
         onPointerUp={stopDragging}
         onPointerCancel={stopDragging}
-        onWheel={(event) => event.stopPropagation()}
       >
         {snapshotUrl && (
           <img

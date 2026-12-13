@@ -1,34 +1,49 @@
 import React from "react";
 import { vi } from "vitest";
 
-import { COLOR_PALETTE, reseed, THEME } from "@excalidraw/common";
+import {
+  COLOR_PALETTE,
+  EDITOR_LS_KEYS,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  reseed,
+  THEME,
+  viewportCoordsToSceneCoords,
+} from "@excalidraw/common";
 import {
   newElement,
   newImageElement,
   newLayerElement,
 } from "@excalidraw/element";
 
-import { Excalidraw } from "../index";
+import { Excalidraw, MainMenu } from "../index";
 import { getDefaultAppState } from "../appState";
 import {
   getMiniMapBounds,
   getMiniMapElements,
   getMiniMapTransform,
+  getMiniMapZoomUpdate,
   getViewportMiniMapRect,
   getViewportSceneBounds,
   miniMapToScene,
   sceneToMiniMap,
 } from "../components/MiniMap/helpers";
 import { renderMiniMapElements } from "../components/MiniMap/render";
+import { minimapZoomAtom } from "../components/MiniMap/state";
+import { editorJotaiStore } from "../editor-jotai";
+import { getNormalizedZoom } from "../scene";
 
 import { API } from "./helpers/api";
 import {
   act,
   fireEvent,
   render,
+  toggleMenu,
   unmountComponent,
   waitFor,
 } from "./test-utils";
+
+import type { AppState } from "../types";
 
 const { h } = window;
 
@@ -150,6 +165,100 @@ describe("minimap helpers", () => {
     expect(rect.outside).toBe("right");
     expect(rect.left).toBe(220);
     expect(rect.top).toBe(150);
+  });
+});
+
+describe("getMiniMapZoomUpdate", () => {
+  const createZoomState = (overrides: Partial<AppState> = {}) =>
+    ({
+      ...getDefaultAppState(),
+      width: 800,
+      height: 600,
+      offsetLeft: 0,
+      offsetTop: 0,
+      scrollX: -100,
+      scrollY: -50,
+      zoom: { value: getNormalizedZoom(1) },
+      ...overrides,
+    } as AppState);
+
+  it("zooms in and out anchored on the viewport center", () => {
+    const before = createZoomState();
+    const centerScene = viewportCoordsToSceneCoords(
+      { clientX: 400, clientY: 300 },
+      before,
+    );
+
+    const zoomIn = getMiniMapZoomUpdate({ deltaY: -100, appState: before });
+    expect(zoomIn).not.toBeNull();
+    expect(zoomIn!.zoom.value).toBeGreaterThan(before.zoom.value);
+
+    const after = { ...before, ...zoomIn };
+    const centerAfter = viewportCoordsToSceneCoords(
+      { clientX: 400, clientY: 300 },
+      after,
+    );
+    expect(centerAfter.x).toBeCloseTo(centerScene.x);
+    expect(centerAfter.y).toBeCloseTo(centerScene.y);
+
+    const zoomOut = getMiniMapZoomUpdate({ deltaY: 100, appState: before });
+    expect(zoomOut!.zoom.value).toBeLessThan(before.zoom.value);
+  });
+
+  it("returns null at the zoom limits and for empty deltas", () => {
+    expect(
+      getMiniMapZoomUpdate({
+        deltaY: 100,
+        appState: createZoomState({
+          zoom: { value: getNormalizedZoom(MIN_ZOOM) },
+        }),
+      }),
+    ).toBeNull();
+
+    expect(
+      getMiniMapZoomUpdate({
+        deltaY: -100,
+        appState: createZoomState({
+          zoom: { value: getNormalizedZoom(MAX_ZOOM) },
+        }),
+      }),
+    ).toBeNull();
+
+    expect(
+      getMiniMapZoomUpdate({ deltaY: 0, appState: createZoomState() }),
+    ).toBeNull();
+  });
+
+  it("respects the zoom lock", () => {
+    const scrollConstraints = {
+      x: 0,
+      y: 0,
+      width: 1000,
+      height: 1000,
+      lockScroll: false,
+      lockZoom: true,
+      zoom: 2,
+      overscroll: 0,
+    };
+
+    expect(
+      getMiniMapZoomUpdate({
+        deltaY: 100,
+        appState: createZoomState({
+          zoom: { value: getNormalizedZoom(2) },
+          scrollConstraints,
+        }),
+      }),
+    ).toBeNull();
+
+    const zoomIn = getMiniMapZoomUpdate({
+      deltaY: -100,
+      appState: createZoomState({
+        zoom: { value: getNormalizedZoom(2) },
+        scrollConstraints,
+      }),
+    });
+    expect(zoomIn!.zoom.value).toBeGreaterThan(2);
   });
 });
 
@@ -288,6 +397,7 @@ describe("minimap UI", () => {
   beforeEach(() => {
     unmountComponent();
     localStorage.clear();
+    editorJotaiStore.set(minimapZoomAtom, true);
     reseed(7);
   });
 
@@ -357,5 +467,117 @@ describe("minimap UI", () => {
     expect(setViewport).toHaveBeenCalled();
     const call = setViewport.mock.calls[0]?.[0];
     expect(call).toMatchObject({ fit: "none", animation: false });
+  });
+
+  it("zooms the board with the wheel over the map", async () => {
+    await render(<Excalidraw />);
+
+    act(() => {
+      h.app.setState({
+        width: 800,
+        height: 600,
+        offsetLeft: 0,
+        offsetTop: 0,
+      });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector(".minimap__map")).not.toBeNull();
+    });
+
+    const map = document.querySelector<HTMLDivElement>(".minimap__map")!;
+    const zoomBefore = h.state.zoom.value;
+
+    // `fireEvent` returns false when the event was `preventDefault`ed.
+    const notPrevented = fireEvent.wheel(map, { deltaY: -100 });
+    expect(notPrevented).toBe(false);
+
+    await waitFor(() => {
+      expect(h.state.zoom.value).toBeGreaterThan(zoomBefore);
+    });
+  });
+
+  it("leaves the wheel alone when navigation is disabled", async () => {
+    await render(
+      <Excalidraw interaction={{ enabled: { navigation: false } }} />,
+    );
+
+    act(() => {
+      h.app.setState({
+        width: 800,
+        height: 600,
+        offsetLeft: 0,
+        offsetTop: 0,
+      });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector(".minimap__map")).not.toBeNull();
+    });
+
+    const map = document.querySelector<HTMLDivElement>(".minimap__map")!;
+    const zoomBefore = h.state.zoom.value;
+
+    const notPrevented = fireEvent.wheel(map, { deltaY: -100 });
+    expect(notPrevented).toBe(true);
+    expect(h.state.zoom.value).toBe(zoomBefore);
+  });
+
+  it("does not zoom when the scroll-zoom preference is off", async () => {
+    editorJotaiStore.set(minimapZoomAtom, false);
+
+    await render(<Excalidraw />);
+
+    act(() => {
+      h.app.setState({
+        width: 800,
+        height: 600,
+        offsetLeft: 0,
+        offsetTop: 0,
+      });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector(".minimap__map")).not.toBeNull();
+    });
+
+    const map = document.querySelector<HTMLDivElement>(".minimap__map")!;
+    const zoomBefore = h.state.zoom.value;
+
+    const notPrevented = fireEvent.wheel(map, { deltaY: -100 });
+    expect(notPrevented).toBe(true);
+    expect(h.state.zoom.value).toBe(zoomBefore);
+  });
+
+  it("restores the scroll-zoom preference from storage", async () => {
+    localStorage.setItem(EDITOR_LS_KEYS.MINIMAP_ZOOM, JSON.stringify(false));
+
+    await render(<Excalidraw />);
+
+    await waitFor(() => {
+      expect(editorJotaiStore.get(minimapZoomAtom)).toBe(false);
+    });
+  });
+
+  it("toggles and persists the preference from the main menu", async () => {
+    const { container } = await render(
+      <Excalidraw>
+        <MainMenu>
+          <MainMenu.DefaultItems.PreferencesToggleMinimapZoomItem />
+        </MainMenu>
+      </Excalidraw>,
+    );
+
+    toggleMenu(container);
+
+    const item = container.querySelector<HTMLButtonElement>(
+      '[data-testid="toggle-minimap-zoom"]',
+    );
+    expect(item).not.toBeNull();
+
+    fireEvent.click(item!);
+
+    expect(editorJotaiStore.get(minimapZoomAtom)).toBe(false);
+    expect(localStorage.getItem(EDITOR_LS_KEYS.MINIMAP_ZOOM)).toBe("false");
   });
 });

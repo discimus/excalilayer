@@ -1,6 +1,6 @@
 import clsx from "clsx";
 
-import { THEME } from "@excalidraw/common";
+import { getFeatureFlag, THEME } from "@excalidraw/common";
 
 import type { Theme } from "@excalidraw/element/types";
 
@@ -35,6 +35,7 @@ import {
   useAppProps,
   useApp,
 } from "../App";
+import { useMinimapZoomPreference } from "../MiniMap/state";
 import { openConfirmModal } from "../OverwriteConfirm/OverwriteConfirmState";
 import Trans from "../Trans";
 import DropdownMenuItem from "../dropdownMenu/DropdownMenuItem";
@@ -600,6 +601,29 @@ export const PreferencesToggleGridModeItem = () => {
   );
 };
 
+export const PreferencesToggleMinimapZoomItem = () => {
+  const { t } = useI18n();
+  const [minimapZoomEnabled, setMinimapZoomEnabled] =
+    useMinimapZoomPreference();
+
+  if (!getFeatureFlag("MINIMAP")) {
+    return null;
+  }
+
+  return (
+    <DropdownMenuItemCheckbox
+      checked={minimapZoomEnabled}
+      data-testid="toggle-minimap-zoom"
+      onSelect={(event) => {
+        setMinimapZoomEnabled(!minimapZoomEnabled);
+        event.preventDefault();
+      }}
+    >
+      {t("labels.preferences_minimapZoom")}
+    </DropdownMenuItemCheckbox>
+  );
+};
+
 export const PreferencesToggleZenModeItem = () => {
   const { t } = useI18n();
   const actionManager = useExcalidrawActionManager();
@@ -678,6 +702,7 @@ export const Preferences = ({
             <PreferencesToggleToolLockItem />
             <PreferencesToggleSnapModeItem />
             <PreferencesToggleGridModeItem />
+            <PreferencesToggleMinimapZoomItem />
             <PreferencesToggleZenModeItem />
             <PreferencesToggleViewModeItem />
             <PreferencesToggleElementPropertiesItem />

@@ -125,6 +125,11 @@ visible layers of the active board and a rectangle for the current viewport.
 - Clicking or dragging the map centers the viewport. The viewport rectangle is
   clamped to keep it visible; when the real viewport lies outside the drawn
   content, a dashed rect and a directional arrow indicate the direction.
+- Scrolling vertically over the map zooms the board around the viewport
+  center, reusing the canvas wheel curve (no animation) and honoring
+  `MIN_ZOOM`/`MAX_ZOOM` and `scrollConstraints`. This is a local preference
+  (`Main menu → Preferences`), persisted under `excalidraw-minimap-zoom`; when
+  disabled the minimap leaves the wheel event to the page.
 - The minimap excludes hidden layers, is hidden on phones
   (`formFactor === "phone"`), and can be collapsed. It is gated by the
   `MINIMAP` feature flag and `defaultUIEnabled`.
