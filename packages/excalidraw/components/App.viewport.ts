@@ -23,6 +23,7 @@ import type {
 
 import { getLanguage, t } from "../i18n";
 import { AnimationController } from "../renderer/animation";
+
 import {
   constrainScrollState,
   DEFAULT_OVERSCROLL,
@@ -30,6 +31,8 @@ import {
   type SetViewportRect,
   zoomToFitBounds,
 } from "../viewport";
+
+import { PAN_MOMENTUM_ANIMATION_KEY } from "./App.panMomentum";
 
 import type {
   AppProps,
@@ -723,6 +726,7 @@ export class AppViewport {
    * Navigating stops following a collaborator, as a user's pan does.
    */
   setViewport = (opts: SetViewportOptions | null) => {
+    AnimationController.cancel(PAN_MOMENTUM_ANIMATION_KEY);
     if (opts === null) {
       this.cancelTransition();
       AnimationController.cancel(SCROLL_CONSTRAINTS_SNAP_BACK_ANIMATION_KEY);
@@ -833,10 +837,15 @@ export class AppViewport {
     opts?: {
       zoomPreConstrained?: boolean;
       preserveScrollConstraintsSnapBack?: boolean;
+      /** set by the pan momentum itself, which must not cancel itself */
+      keepPanMomentum?: boolean;
     },
   ) => {
     if (this.isLockedTransitionPending) {
       return false;
+    }
+    if (!opts?.keepPanMomentum) {
+      AnimationController.cancel(PAN_MOMENTUM_ANIMATION_KEY);
     }
 
     // a user gesture interrupting an animated `setViewport` takes over from

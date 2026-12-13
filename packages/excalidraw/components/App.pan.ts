@@ -1,11 +1,20 @@
 import { CURSOR_TYPE, EVENT, POINTER_BUTTON } from "@excalidraw/common";
 
 import { isHandToolActive } from "../appState";
+import { AnimationController } from "../renderer/animation";
 import { withBatchedUpdates, withBatchedUpdatesThrottled } from "../reactUtils";
+
+import {
+  PAN_MOMENTUM_ANIMATION_KEY,
+  PanVelocityTracker,
+  getMomentumDisplacement,
+  isMomentumSpent,
+} from "./App.panMomentum";
 
 import type React from "react";
 
 import type App from "./App";
+import type { PanVelocity } from "./App.panMomentum";
 
 const SECONDARY_BUTTON_PAN_THRESHOLD = 5; // px
 
@@ -38,6 +47,7 @@ export class AppPan {
    * frame, if any */
   private pendingMoveFlush: (() => void) | null = null;
   private teardown: (() => void) | null = null;
+  private velocityTracker = new PanVelocityTracker();
 
   constructor(
     private app: App,
@@ -96,12 +106,50 @@ export class AppPan {
     return false;
   };
 
+  /**
+   * Keeps the board moving after release, decaying from the release velocity.
+   * Frames go through `viewport.translate` with `keepPanMomentum`, so they
+   * don't cancel themselves; any other viewport input does.
+   */
+  private startMomentum(velocity: PanVelocity) {
+    const { app } = this;
+    AnimationController.start<{ elapsed: number }>(
+      PAN_MOMENTUM_ANIMATION_KEY,
+      ({ deltaTime, state }) => {
+        const previous = state?.elapsed ?? 0;
+        const elapsed = previous + deltaTime;
+        if (app.unmounted || isMomentumSpent(velocity, elapsed)) {
+          return null;
+        }
+
+        const dx =
+          getMomentumDisplacement(velocity.x, elapsed) -
+          getMomentumDisplacement(velocity.x, previous);
+        const dy =
+          getMomentumDisplacement(velocity.y, elapsed) -
+          getMomentumDisplacement(velocity.y, previous);
+
+        app.viewport.translate(
+          (state) => ({
+            scrollX: state.scrollX + dx / state.zoom.value,
+            scrollY: state.scrollY + dy / state.zoom.value,
+          }),
+          { keepPanMomentum: true },
+        );
+
+        return { elapsed };
+      },
+    );
+  }
+
   /** starts a session for the pointerdown if it qualifies; returns whether
    * it did */
   start = (event: React.PointerEvent<HTMLElement> | MouseEvent): boolean => {
     const { app } = this;
     // a new press supersedes whatever the previous session left pending
     this.suppressNextContextMenu = false;
+    AnimationController.cancel(PAN_MOMENTUM_ANIMATION_KEY);
+    this.velocityTracker.reset();
     const isSecondary = event.button === POINTER_BUTTON.SECONDARY;
     if (
       !(
@@ -166,6 +214,11 @@ export class AppPan {
       const deltaY = lastY - event.clientY;
       lastX = event.clientX;
       lastY = event.clientY;
+      this.velocityTracker.record(
+        event.timeStamp,
+        event.clientX,
+        event.clientY,
+      );
 
       /*
        * Prevent paste event if we move while middle clicking on Linux.
@@ -256,6 +309,19 @@ export class AppPan {
         app.ownerWindow.removeEventListener(EVENT.POINTER_UP, teardown);
         app.ownerWindow.removeEventListener(EVENT.BLUR, teardown);
         onPointerMove.flush();
+
+        // a real drag that ends in a release keeps gliding; a click, a
+        // right-click, or a session cut short by blur does not
+        if (
+          upEvent &&
+          "clientX" in upEvent &&
+          (!secondary || secondary.engaged)
+        ) {
+          const velocity = this.velocityTracker.velocityAt(upEvent.timeStamp);
+          if (velocity) {
+            this.startMomentum(velocity);
+          }
+        }
 
         // released without a drag: a right-click. Where the platform's
         // `contextmenu` came with the press it was swallowed, so the menu
