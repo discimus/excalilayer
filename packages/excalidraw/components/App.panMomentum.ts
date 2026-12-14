@@ -1,7 +1,7 @@
 export const PAN_MOMENTUM_ANIMATION_KEY = "animatePanMomentum";
 
 /** Time constant of the decay after release, in ms. */
-export const PAN_MOMENTUM_TAU_MS = 300;
+export const PAN_MOMENTUM_TAU_MS = 150;
 
 /** Releasing slower than this (screen px/ms) ends the pan without glide. */
 const MIN_START_SPEED = 0.3;

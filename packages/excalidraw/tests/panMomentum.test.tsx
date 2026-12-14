@@ -83,6 +83,11 @@ describe("pan momentum decay", () => {
     expect(isMomentumSpent({ x: 1, y: 0 }, 0)).toBe(false);
     expect(isMomentumSpent({ x: 1, y: 0 }, 10_000)).toBe(true);
   });
+
+  it("settles a typical glide within 600ms of release", () => {
+    expect(isMomentumSpent({ x: 1, y: 0 }, 100)).toBe(false);
+    expect(isMomentumSpent({ x: 1, y: 0 }, 600)).toBe(true);
+  });
 });
 
 describe("pan momentum on the board", () => {
@@ -149,7 +154,7 @@ describe("pan momentum on the board", () => {
     await sleep(150);
     expect(h.state.scrollX).toBeGreaterThan(atRelease);
 
-    await sleep(1500);
+    await sleep(800);
     const settled = h.state.scrollX;
     await sleep(200);
     expect(h.state.scrollX).toBe(settled);
