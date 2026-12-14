@@ -120,7 +120,12 @@
     border-radius: 2px;
     background: color-mix(in srgb, var(--color-primary) 12%, transparent);
     box-shadow: 0 0 0 1px var(--island-bg-color);
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
 
     &--outside {
       opacity: 0.5;

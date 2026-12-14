@@ -16,6 +16,7 @@ import { collapseDownIcon, minimapIcon } from "../icons";
 import { MiniMapCenterAnimator } from "./centerAnimator";
 import {
   clampScenePointToBounds,
+  getMiniMapDragDelta,
   getMiniMapBounds,
   getMiniMapElements,
   getMiniMapTransform,
@@ -23,6 +24,7 @@ import {
   getScrollForSceneCenter,
   getViewportMiniMapRect,
   getViewportRectForCenter,
+  getViewportSceneCenter,
   miniMapToScene,
 } from "./helpers";
 import { renderMiniMapElements } from "./render";
@@ -36,6 +38,16 @@ const MINIMAP_WIDTH = 220;
 const MINIMAP_HEIGHT = 150;
 const MINIMAP_PADDING = 8;
 
+type DragState =
+  | { pointerId: number; mode: "follow-pointer" }
+  | {
+      pointerId: number;
+      mode: "move-viewport";
+      startClientX: number;
+      startClientY: number;
+      startCenter: ScenePoint;
+    };
+
 export const MiniMap = () => {
   const app = useApp();
   const appState = useExcalidrawAppState();
@@ -44,7 +56,7 @@ export const MiniMap = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<{ pointerId: number } | null>(null);
+  const dragRef = useRef<DragState | null>(null);
 
   const centerAnimator = useMemo(
     () =>
@@ -216,10 +228,28 @@ export const MiniMap = () => {
       }
 
       const pointerId = event.pointerId;
-      dragRef.current = { pointerId };
+      const target = event.target as {
+        closest?: (selector: string) => Element | null;
+      } | null;
+      const grabbedViewport = !!target?.closest?.(".minimap__viewport");
 
-      centerViewportAt(scenePoint);
-      centerAnimator.sync(scenePoint);
+      if (grabbedViewport) {
+        // Grabbing the viewport rectangle drags it relative to the pointer
+        // without jumping it first.
+        const center = getViewportSceneCenter(appState);
+        dragRef.current = {
+          pointerId,
+          mode: "move-viewport",
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startCenter: center,
+        };
+        centerAnimator.sync(center);
+      } else {
+        dragRef.current = { pointerId, mode: "follow-pointer" };
+        centerViewportAt(scenePoint);
+        centerAnimator.sync(scenePoint);
+      }
 
       try {
         if (event.currentTarget.setPointerCapture) {
@@ -229,15 +259,45 @@ export const MiniMap = () => {
         // Pointer capture can fail for a pointer that already ended.
       }
     },
-    [centerAnimator, centerViewportAt, getScenePointAt],
+    [appState, centerAnimator, centerViewportAt, getScenePointAt],
   );
 
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      if (!dragRef.current) {
+      const drag = dragRef.current;
+      if (!drag) {
         return;
       }
       event.preventDefault();
+
+      if (drag.mode === "move-viewport") {
+        const map = mapRef.current;
+        if (!map || !transform) {
+          return;
+        }
+        const rect = map.getBoundingClientRect();
+        if (!rect.width || !rect.height) {
+          return;
+        }
+        const delta = getMiniMapDragDelta({
+          dx:
+            ((event.clientX - drag.startClientX) * MINIMAP_WIDTH) / rect.width,
+          dy:
+            ((event.clientY - drag.startClientY) * MINIMAP_HEIGHT) /
+            rect.height,
+          transform,
+        });
+        centerAnimator.glideTo(
+          clampScenePointToBounds(
+            {
+              x: drag.startCenter.x + delta.x,
+              y: drag.startCenter.y + delta.y,
+            },
+            transform.bounds,
+          ),
+        );
+        return;
+      }
 
       // Absolute: the goal is the scene point under the pointer, so the glide
       // ends where the pointer is, just lagging it by the smoothing time.
@@ -246,7 +306,7 @@ export const MiniMap = () => {
         centerAnimator.glideTo(scenePoint);
       }
     },
-    [centerAnimator, getScenePointAt],
+    [centerAnimator, getScenePointAt, transform],
   );
 
   // The glide keeps settling after release; only the pointer ends here.

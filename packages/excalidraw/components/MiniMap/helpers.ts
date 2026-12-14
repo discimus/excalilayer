@@ -207,6 +207,17 @@ export const getViewportMiniMapRect = ({
   };
 };
 
+/** Scene point at the center of the current viewport. */
+export const getViewportSceneCenter = (
+  appState: Parameters<typeof getViewportSceneBounds>[0],
+): ScenePoint => {
+  const [left, top, right, bottom] = getViewportSceneBounds(appState);
+  return {
+    x: (left + right) / 2,
+    y: (top + bottom) / 2,
+  };
+};
+
 /** Clamps a scene point to the content bounds before centering the viewport. */
 export const clampScenePointToBounds = (
   point: { x: number; y: number },
@@ -214,6 +225,22 @@ export const clampScenePointToBounds = (
 ) => ({
   x: clamp(point.x, bounds[0], bounds[2]),
   y: clamp(point.y, bounds[1], bounds[3]),
+});
+
+/**
+ * Converts a pointer delta on the minimap (minimap px) into a scene delta.
+ */
+export const getMiniMapDragDelta = ({
+  dx,
+  dy,
+  transform,
+}: {
+  dx: number;
+  dy: number;
+  transform: MiniMapTransform;
+}): ScenePoint => ({
+  x: dx / transform.scale,
+  y: dy / transform.scale,
 });
 
 /**

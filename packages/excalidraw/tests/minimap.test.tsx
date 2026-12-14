@@ -21,6 +21,7 @@ import { getDefaultAppState } from "../appState";
 import { MiniMapCenterAnimator } from "../components/MiniMap/centerAnimator";
 import {
   getMiniMapBounds,
+  getMiniMapDragDelta,
   getMiniMapElements,
   getMiniMapTransform,
   getMiniMapZoomUpdate,
@@ -208,6 +209,13 @@ describe("minimap drag motion", () => {
     const point = miniMapToScene({ x: 110, y: 75 }, transform);
     expect(point).toEqual({ x: 220, y: 150 });
     expect(sceneToMiniMap(point, transform)).toEqual({ x: 110, y: 75 });
+  });
+
+  it("converts minimap drag deltas into scene deltas", () => {
+    expect(getMiniMapDragDelta({ dx: 10, dy: -5, transform })).toEqual({
+      x: 20,
+      y: -10,
+    });
   });
 
   it("settles on the pointer position after the glide", () => {
@@ -628,6 +636,88 @@ describe("minimap UI", () => {
     expect(setViewport).toHaveBeenCalled();
     const call = setViewport.mock.calls[0]?.[0];
     expect(call).toMatchObject({ fit: "none", animation: false });
+  });
+
+  it("drags the viewport rectangle without jumping when grabbed inside it", async () => {
+    await render(<Excalidraw />);
+
+    const rectangle = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 2000,
+      height: 2000,
+      backgroundColor: "#ffffff",
+    });
+    act(() => {
+      h.app.updateScene({ elements: [rectangle] });
+      h.app.setState({
+        width: 800,
+        height: 600,
+        offsetLeft: 0,
+        offsetTop: 0,
+        scrollX: 0,
+        scrollY: 0,
+        zoom: { value: getNormalizedZoom(1) },
+      });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector(".minimap__viewport")).not.toBeNull();
+    });
+
+    const map = document.querySelector<HTMLDivElement>(".minimap__map")!;
+    const viewport =
+      document.querySelector<HTMLDivElement>(".minimap__viewport")!;
+
+    vi.spyOn(map, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 220,
+      height: 150,
+      right: 220,
+      bottom: 150,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const bounds = getMiniMapBounds(
+      h.app.scene.getNonDeletedElements(),
+      h.app.scene.getNonDeletedElementsMap(),
+    )!;
+    const transform = getMiniMapTransform({
+      bounds,
+      width: 220,
+      height: 150,
+      padding: 8,
+    });
+    const delta = getMiniMapDragDelta({ dx: 10, dy: 10, transform });
+
+    const setViewport = vi.spyOn(h.app.viewport, "setViewport");
+
+    fireEvent.pointerDown(viewport, {
+      clientX: 100,
+      clientY: 75,
+      button: 0,
+      pointerId: 1,
+    });
+
+    expect(setViewport).not.toHaveBeenCalled();
+    expect(h.state.scrollX).toBe(0);
+    expect(h.state.scrollY).toBe(0);
+
+    fireEvent.pointerMove(map, {
+      clientX: 110,
+      clientY: 85,
+      pointerId: 1,
+    });
+    fireEvent.pointerUp(map, { pointerId: 1 });
+
+    await waitFor(() => {
+      expect(h.state.scrollX).toBeCloseTo(-delta.x, 1);
+      expect(h.state.scrollY).toBeCloseTo(-delta.y, 1);
+    });
   });
 
   it("zooms the board with the wheel over the map", async () => {
