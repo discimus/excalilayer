@@ -393,6 +393,7 @@ import { AppCursor } from "./App.cursor";
 import { AppDrawShape } from "./App.drawshape";
 import { AppDuplicate } from "./App.duplicate";
 import { AppFlowchart } from "./App.flowchart";
+import { AppLongPressPan } from "./App.longPressPan";
 import { AppModifiers } from "./App.modifiers";
 import { AppPan } from "./App.pan";
 import { AppViewport, RIGHT_SIDEBAR_WIDTH } from "./App.viewport";
@@ -678,6 +679,7 @@ class App extends React.Component<AppProps, AppState> {
     getPointerCount: () => gesture.pointers.size,
     isDraggingScrollBar: () => isDraggingScrollBar,
   });
+  public longPressPan: AppLongPressPan = new AppLongPressPan(this);
   public textTool: AppTextTool = new AppTextTool(this);
   public clipboard: AppClipboard = new AppClipboard(this, {
     getContainer: () => this.excalidrawContainerRef.current,
@@ -3993,6 +3995,7 @@ class App extends React.Component<AppProps, AppState> {
     this.laserTrails.stop();
     this.drawShape.stop();
     this.toolDrag.cancel();
+    this.longPressPan.cancel();
     this.eraserTrail.stop();
     this.onChangeEmitter.clear();
     this.store.onStoreIncrementEmitter.clear();
@@ -7754,6 +7757,7 @@ class App extends React.Component<AppProps, AppState> {
   private handleCanvasPointerDown = (
     event: React.PointerEvent<HTMLElement>,
   ) => {
+    this.longPressPan.cancel();
     if (
       !this.isInteractionEnabled() &&
       !this.isToolSupported(this.state.activeTool.type)
@@ -8162,9 +8166,10 @@ class App extends React.Component<AppProps, AppState> {
     const onKeyDown = this.onKeyDownFromPointerDownHandler(pointerDownState);
     const onKeyUp = this.onKeyUpFromPointerDownHandler(pointerDownState);
 
-    this.missingPointerEventCleanupEmitter.once((_event) =>
-      onPointerUp(_event || event.nativeEvent),
-    );
+    const unsubscribeMissingPointerUp =
+      this.missingPointerEventCleanupEmitter.once((_event) =>
+        onPointerUp(_event || event.nativeEvent),
+      );
 
     if (!this.state.viewModeEnabled || this.isActiveToolPointerCapturing()) {
       this.ownerWindow.addEventListener(EVENT.POINTER_MOVE, onPointerMove);
@@ -8175,8 +8180,72 @@ class App extends React.Component<AppProps, AppState> {
       pointerDownState.eventListeners.onUp = onPointerUp;
       pointerDownState.eventListeners.onKeyUp = onKeyUp;
       pointerDownState.eventListeners.onKeyDown = onKeyDown;
+
+      if (this.canStartLongPressPan(event, pointerDownState)) {
+        this.longPressPan.start({
+          pointerId: event.pointerId,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          cancelInteraction: () => {
+            // Drop any queued pointermove before detaching the regular
+            // interaction so it can't start a box selection on activation.
+            pointerDownState.eventListeners.onMove?.cancel();
+            this.ownerWindow.removeEventListener(
+              EVENT.POINTER_MOVE,
+              pointerDownState.eventListeners.onMove!,
+            );
+            this.ownerWindow.removeEventListener(
+              EVENT.POINTER_UP,
+              pointerDownState.eventListeners.onUp!,
+            );
+            this.ownerWindow.removeEventListener(
+              EVENT.KEYDOWN,
+              pointerDownState.eventListeners.onKeyDown!,
+            );
+            this.ownerWindow.removeEventListener(
+              EVENT.KEYUP,
+              pointerDownState.eventListeners.onKeyUp!,
+            );
+            unsubscribeMissingPointerUp();
+            this.setState({
+              cursorButton: "up",
+              selectedElementsAreBeingDragged: false,
+              selectionElement: null,
+            });
+          },
+        });
+      }
     }
   };
+
+  /**
+   * Long-press pan is an additive gesture for a stationary primary-button
+   * press on empty canvas. It never steals a press that might drag, select,
+   * resize, or draw something.
+   */
+  private canStartLongPressPan(
+    event: React.PointerEvent<HTMLElement>,
+    pointerDownState: PointerDownState,
+  ) {
+    return (
+      event.pointerType === "mouse" &&
+      event.button === POINTER_BUTTON.MAIN &&
+      this.state.activeTool.type === "selection" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event[KEYS.CTRL_OR_CMD] &&
+      this.isInteractionEnabled() &&
+      !this.state.editingTextElement &&
+      !this.state.selectedLinearElement?.isEditing &&
+      !this.state.croppingElementId &&
+      !this.state.newElement &&
+      !this.state.multiElement &&
+      !pointerDownState.hit.element &&
+      !pointerDownState.hit.hasHitCommonBoundingBoxOfSelectedElements &&
+      !pointerDownState.resize.handleType &&
+      !pointerDownState.scrollbars.isOverEither
+    );
+  }
 
   /**
    * The browser took the pointer over (scroll, pinch, palm rejection): no
@@ -8280,6 +8349,7 @@ class App extends React.Component<AppProps, AppState> {
    * pointerup handlers manually
    */
   private maybeCleanupAfterMissingPointerUp = (event: PointerEvent | null) => {
+    this.longPressPan.cancel();
     this.pan.end();
     lastPointerUp?.();
     this.missingPointerEventCleanupEmitter.trigger(event).clear();

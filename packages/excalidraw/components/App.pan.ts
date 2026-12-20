@@ -185,14 +185,42 @@ export class AppPan {
       event.preventDefault();
     }
 
+    this.beginSession(event.clientX, event.clientY);
+    return true;
+  };
+
+  /**
+   * Starts a pan for a press that already qualified as a pan on a later
+   * gesture phase (long-press), at `clientX`/`clientY`. Skips pointerdown
+   * qualification and preventDefault, since the original press was already
+   * handled by the regular canvas interaction.
+   */
+  startTemporary = (clientX: number, clientY: number): boolean => {
+    if (this.active || this.dependencies.getPointerCount() > 1) {
+      return false;
+    }
+    // a new press supersedes whatever the previous session left pending
+    this.suppressNextContextMenu = false;
+    AnimationController.cancel(PAN_MOMENTUM_ANIMATION_KEY);
+    this.velocityTracker.reset();
+    this.active = true;
+    this.secondary = null;
+    this.app.focusContainer();
+
+    this.beginSession(clientX, clientY);
+    return true;
+  };
+
+  private beginSession(startX: number, startY: number) {
+    const { app } = this;
     let nextPastePrevented = false;
     const isLinux = /Linux/.test(app.ownerWindow.navigator.platform);
 
     if (!this.secondary) {
       app.cursor.set(CURSOR_TYPE.GRABBING);
     }
-    const { clientX: startX, clientY: startY } = event;
-    let { clientX: lastX, clientY: lastY } = event;
+    let lastX = startX;
+    let lastY = startY;
     const onPointerMove = withBatchedUpdatesThrottled((event: PointerEvent) => {
       if (this.secondary && !this.secondary.engaged) {
         // a right-click until the pointer travels far enough for a drag
@@ -349,6 +377,5 @@ export class AppPan {
       passive: true,
     });
     app.ownerWindow.addEventListener(EVENT.POINTER_UP, teardown);
-    return true;
-  };
+  }
 }
