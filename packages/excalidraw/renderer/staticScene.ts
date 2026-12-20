@@ -15,7 +15,6 @@ import {
   isTextElement,
 } from "@excalidraw/element";
 import { getLayerMarker } from "@excalidraw/element";
-import rough from "roughjs/bin/rough";
 import {
   elementOverlapsWithFrame,
   getTargetFrame,
@@ -51,6 +50,7 @@ import {
   getNormalizedCanvasDimensions,
   snapScrollToDevicePixels,
 } from "./helpers";
+import { getScratchCanvas } from "./scratchCanvas";
 
 import type {
   StaticCanvasRenderConfig,
@@ -501,13 +501,7 @@ const _renderStaticScene = ({
       bucket.push(element);
     }
 
-    let scratch:
-      | {
-          canvas: HTMLCanvasElement;
-          context: CanvasRenderingContext2D;
-          rc: StaticSceneRenderConfig["rc"];
-        }
-      | undefined;
+    let scratch: ReturnType<typeof getScratchCanvas> | undefined;
 
     for (const [layerId, layerElements] of layerBuckets) {
       const layer = layerId ? getLayerMarker(layerId, elementsMap) : null;
@@ -524,32 +518,15 @@ const _renderStaticScene = ({
         continue;
       }
 
-      if (
-        !scratch ||
-        scratch.canvas.width !== canvas.width ||
-        scratch.canvas.height !== canvas.height
-      ) {
-        const scratchCanvas = canvas.ownerDocument.createElement("canvas");
-        scratchCanvas.width = canvas.width;
-        scratchCanvas.height = canvas.height;
-        scratch = {
-          canvas: scratchCanvas,
-          context: bootstrapCanvas({
-            canvas: scratchCanvas,
-            scale,
-            normalizedWidth,
-            normalizedHeight,
-            theme: appState.theme,
-            isExporting,
-            viewBackgroundColor: undefined,
-          }),
-          rc: rough.canvas(scratchCanvas),
-        };
-      }
-
+      scratch ??= getScratchCanvas(canvas);
       const layerContext = scratch.context;
       // Reset and clear the reusable scratch bitmap before painting the layer.
+      // The bitmap is reused across frames and layers, so restore the drawing
+      // state a fresh canvas would have started with.
       layerContext.setTransform(1, 0, 0, 1, 0, 0);
+      layerContext.globalAlpha = 1;
+      layerContext.globalCompositeOperation = "source-over";
+      layerContext.filter = "none";
       layerContext.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
       layerContext.scale(scale, scale);
       layerContext.scale(appState.zoom.value, appState.zoom.value);
