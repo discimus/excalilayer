@@ -78,7 +78,11 @@ import {
   isSomeElementSelected,
 } from "../scene";
 
-import { snapDraggedElements, snapResizingElements } from "../snapping";
+import {
+  areSnapLinesEqual,
+  snapDraggedElements,
+  snapResizingElements,
+} from "../snapping";
 
 import { selectGroupsForSelectedElements } from "./App.selection";
 
@@ -984,8 +988,6 @@ export class AppSelectionTool {
           this.app.scene.getNonDeletedElementsMap(),
         );
 
-        this.app.setState({ snapLines });
-
         // when we're editing the name of a frame, we want the user to be
         // able to select and interact with the text input
         if (!this.app.state.editingFrame) {
@@ -999,11 +1001,29 @@ export class AppSelectionTool {
           );
         }
 
-        this.app.setState({
-          selectedElementsAreBeingDragged: true,
-          // element is being dragged and selectionElement that was created on pointer down
-          // should be removed
-          selectionElement: null,
+        // One state update, only when a value actually changes, so drag frames
+        // with unchanged snap lines/drag flags don't schedule extra renders.
+        this.app.setState((prevState) => {
+          const nextSnapLines = areSnapLinesEqual(
+            prevState.snapLines,
+            snapLines,
+          )
+            ? prevState.snapLines
+            : snapLines;
+          if (
+            nextSnapLines === prevState.snapLines &&
+            prevState.selectedElementsAreBeingDragged &&
+            !prevState.selectionElement
+          ) {
+            return null;
+          }
+          return {
+            snapLines: nextSnapLines,
+            selectedElementsAreBeingDragged: true,
+            // element is being dragged and selectionElement that was created on
+            // pointer down should be removed
+            selectionElement: null,
+          };
         });
 
         // We duplicate the selected element if alt is pressed on pointer move

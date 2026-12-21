@@ -8,6 +8,7 @@ import {
 
 import type {
   InteractiveCanvasRenderConfig,
+  InteractiveDragRenderConfig,
   InteractiveSceneRenderAnimationState,
   InteractiveSceneRenderConfig,
   RenderableElementsMap,
@@ -51,6 +52,7 @@ type InteractiveCanvasProps = {
   renderInteractiveSceneCallback: (
     data: RenderInteractiveSceneCallback,
   ) => void;
+  dragRender?: InteractiveDragRenderConfig | null;
   handleCanvasRef: (canvas: HTMLCanvasElement | null) => void;
   onContextMenu: Exclude<
     DOMAttributes<HTMLCanvasElement | HTMLDivElement>["onContextMenu"],
@@ -165,6 +167,7 @@ const InteractiveCanvas = (props: InteractiveCanvasProps) => {
         bindingHighlight: undefined,
       },
       deltaTime: 0,
+      dragRender: props.dragRender ?? null,
     };
 
     if (!AnimationController.running(INTERACTIVE_SCENE_ANIMATION_KEY)) {
@@ -290,7 +293,8 @@ const areEqual = (
     prevProps.selectedElements !== nextProps.selectedElements ||
     prevProps.renderScrollbars !== nextProps.renderScrollbars ||
     prevProps.interactionEnabled !== nextProps.interactionEnabled ||
-    prevProps.navigationEnabled !== nextProps.navigationEnabled
+    prevProps.navigationEnabled !== nextProps.navigationEnabled ||
+    prevProps.dragRender?.elements !== nextProps.dragRender?.elements
   ) {
     return false;
   }

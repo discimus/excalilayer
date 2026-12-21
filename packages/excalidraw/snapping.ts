@@ -117,6 +117,57 @@ export type GapSnapLine = {
 
 export type SnapLine = PointSnapLine | GapSnapLine | PointerSnapLine;
 
+const areSnapPointsEqual = (
+  a: readonly GlobalPoint[],
+  b: readonly GlobalPoint[],
+) => {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1]) {
+      return false;
+    }
+  }
+  return true;
+};
+
+/**
+ * Structural equality for snap lines. `snapDraggedElements` builds fresh
+ * objects on every pointer move, so React state can only be skipped when the
+ * values are compared instead of the references.
+ */
+export const areSnapLinesEqual = (
+  a: readonly SnapLine[],
+  b: readonly SnapLine[],
+): boolean => {
+  if (a === b) {
+    return true;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    const lineA = a[i];
+    const lineB = b[i];
+    if (lineA.type !== lineB.type) {
+      return false;
+    }
+    if (
+      (lineA.type === "gap" &&
+        (lineB.type !== "gap" || lineA.direction !== lineB.direction)) ||
+      (lineA.type === "pointer" &&
+        (lineB.type !== "pointer" || lineA.direction !== lineB.direction))
+    ) {
+      return false;
+    }
+    if (!areSnapPointsEqual(lineA.points, lineB.points)) {
+      return false;
+    }
+  }
+  return true;
+};
+
 // -----------------------------------------------------------------------------
 
 export class SnapCache {

@@ -313,6 +313,7 @@ import {
   copyElementRenderOverrides,
   getElementRenderOffsets,
 } from "../renderOverrides";
+import { DragRenderCache } from "../renderer/dragRender";
 import { History } from "../history";
 import { defaultLang, getLanguage, languages, setLanguage, t } from "../i18n";
 
@@ -433,6 +434,7 @@ import type { ExcalidrawLibraryIds } from "../data/types";
 import type {
   RenderInteractiveSceneCallback,
   ScrollBars,
+  StaticCanvasRenderConfig,
 } from "../scene/types";
 
 import type { ExportedElements } from "../data";
@@ -767,6 +769,7 @@ class App extends React.Component<AppProps, AppState> {
   /** offsets of `elementRenderOverrides`; keeps its identity while they don't change */
   private elementRenderOffsets: ElementRenderOffsets = new Map();
   private renderOverridesUpdatePending = false;
+  private dragRenderCache = new DragRenderCache();
 
   private getRenderOverrideConfig = () => ({
     elementRenderOverrides: this.elementRenderOverrides,
@@ -2362,6 +2365,37 @@ class App extends React.Component<AppProps, AppState> {
     this.hasRenderableElements = renderableElementsMap.size > 0;
 
     const allElementsMap = this.scene.getNonDeletedElementsMap();
+    const renderedVisibleElements = this.elementRenderOffsets.size
+      ? this.renderer.getVisibleElementsWithRenderOffsets(
+          visibleElements,
+          renderableElementsMap,
+          this.state,
+          this.elementRenderOffsets,
+        )
+      : visibleElements;
+
+    const dragRender = this.dragRenderCache.resolve({
+      dragging: this.state.selectedElementsAreBeingDragged,
+      selectedElements,
+      visibleElements: renderedVisibleElements,
+      elementsMap: renderableElementsMap,
+      allElementsMap,
+      canvasNonce,
+      appState: this.state,
+    });
+
+    const staticRenderConfig: StaticCanvasRenderConfig = {
+      imageCache: this.imageCache,
+      isExporting: false,
+      renderGrid: isGridModeEnabled(this),
+      renderLinks: this.isLinksEnabled(),
+      canvasBackgroundColor: this.state.viewBackgroundColor,
+      embedsValidationStatus: this.embedsValidationStatus,
+      elementsPendingErasure: this.elementsPendingErasure,
+      pendingFlowchartNodes: this.flowchart.pendingNodes,
+      theme: this.state.theme,
+      ...this.getRenderOverrideConfig(),
+    };
 
     // a tool dragged out of the toolbar previews on the new-element canvas
     // (it is not in the scene until dropped)
@@ -2626,40 +2660,16 @@ class App extends React.Component<AppProps, AppState> {
                           <StaticCanvas
                             canvas={this.canvas}
                             rc={this.rc}
-                            elementsMap={renderableElementsMap}
-                            allElementsMap={allElementsMap}
-                            visibleElements={
-                              this.elementRenderOffsets.size
-                                ? this.renderer.getVisibleElementsWithRenderOffsets(
-                                    visibleElements,
-                                    renderableElementsMap,
-                                    this.state,
-                                    this.elementRenderOffsets,
-                                  )
-                                : visibleElements
-                            }
-                            canvasNonce={canvasNonce}
+                            elementsMap={dragRender.staticElementsMap}
+                            allElementsMap={dragRender.staticAllElementsMap}
+                            visibleElements={dragRender.staticVisibleElements}
+                            canvasNonce={dragRender.staticCanvasNonce}
                             selectionNonce={
                               this.state.selectionElement?.versionNonce
                             }
                             scale={this.ownerWindow.devicePixelRatio}
                             appState={this.state}
-                            renderConfig={{
-                              imageCache: this.imageCache,
-                              isExporting: false,
-                              renderGrid: isGridModeEnabled(this),
-                              renderLinks: this.isLinksEnabled(),
-                              canvasBackgroundColor:
-                                this.state.viewBackgroundColor,
-                              embedsValidationStatus:
-                                this.embedsValidationStatus,
-                              elementsPendingErasure:
-                                this.elementsPendingErasure,
-                              pendingFlowchartNodes:
-                                this.flowchart.pendingNodes,
-                              theme: this.state.theme,
-                              ...this.getRenderOverrideConfig(),
-                            }}
+                            renderConfig={staticRenderConfig}
                           />
                           {previewElement && (
                             <NewElementCanvas
@@ -2715,6 +2725,15 @@ class App extends React.Component<AppProps, AppState> {
                             navigationEnabled={this.isNavigationEnabled()}
                             renderInteractiveSceneCallback={
                               this.renderInteractiveSceneCallback
+                            }
+                            dragRender={
+                              dragRender.draggedElements
+                                ? {
+                                    elements: dragRender.draggedElements,
+                                    rc: this.rc,
+                                    staticRenderConfig,
+                                  }
+                                : null
                             }
                             handleCanvasRef={this.handleInteractiveCanvasRef}
                             onContextMenu={this.handleCanvasContextMenu}
@@ -3977,6 +3996,7 @@ class App extends React.Component<AppProps, AppState> {
     this.props.onExcalidrawAPI?.(null);
     this.elementRenderOverrides = new Map();
     this.elementRenderOffsets = new Map();
+    this.dragRenderCache.reset();
 
     (this.ownerWindow as any).launchQueue?.setConsumer(() => {});
 

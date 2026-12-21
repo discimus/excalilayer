@@ -82,6 +82,16 @@ export type RenderInteractiveSceneCallback = {
   scrollBars?: ScrollBars;
 };
 
+/**
+ * Elements being dragged are withheld from the static canvas and painted here
+ * instead, so the static bitmap can be reused for the duration of the drag.
+ */
+export type InteractiveDragRenderConfig = {
+  elements: readonly NonDeletedExcalidrawElement[];
+  rc: RoughCanvas;
+  staticRenderConfig: StaticCanvasRenderConfig;
+};
+
 export type StaticSceneRenderConfig = {
   canvas: HTMLCanvasElement;
   rc: RoughCanvas;
@@ -111,6 +121,7 @@ export type InteractiveSceneRenderConfig = {
   callback: (data: RenderInteractiveSceneCallback) => void;
   animationState?: InteractiveSceneRenderAnimationState;
   deltaTime: number;
+  dragRender?: InteractiveDragRenderConfig | null;
 };
 
 export type NewElementSceneRenderConfig = {

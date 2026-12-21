@@ -102,11 +102,13 @@ import {
   strokeRectWithRotation_simple,
   snapScrollToDevicePixels,
 } from "./helpers";
+import { paintCanvasElements } from "./staticScene";
 
 import type {
   AppState,
   AppClassProperties,
   InteractiveCanvasAppState,
+  StaticCanvasAppState,
 } from "../types";
 import type {
   InteractiveCanvasRenderConfig,
@@ -1624,6 +1626,7 @@ const _renderInteractiveScene = ({
   editorInterface,
   animationState,
   deltaTime,
+  dragRender,
 }: InteractiveSceneRenderConfig): {
   scrollBars?: ReturnType<typeof getScrollBars>;
   animationState?: typeof animationState;
@@ -1652,6 +1655,23 @@ const _renderInteractiveScene = ({
   // Apply zoom
   context.save();
   context.scale(appState.zoom.value, appState.zoom.value);
+
+  // Elements being dragged are withheld from the static canvas; paint them
+  // here, above the cached static scene and below the interactive overlays.
+  if (dragRender?.elements.length) {
+    paintCanvasElements({
+      elements: dragRender.elements,
+      elementsMap,
+      allElementsMap,
+      rc: dragRender.rc,
+      context,
+      renderConfig: dragRender.staticRenderConfig,
+      appState: appState as unknown as StaticCanvasAppState,
+      isExporting: false,
+      groupsToBeAddedToFrame: new Set(),
+      inFrameGroupsMap: new Map(),
+    });
+  }
 
   let editingLinearElement: NonDeleted<ExcalidrawLinearElement> | undefined =
     undefined;

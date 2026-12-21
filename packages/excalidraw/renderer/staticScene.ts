@@ -37,6 +37,7 @@ import type {
   ExcalidrawFrameLikeElement,
   LayerId,
   NonDeletedExcalidrawElement,
+  NonDeletedSceneElementsMap,
 } from "@excalidraw/element/types";
 
 import {
@@ -54,10 +55,12 @@ import { getLayerCompositeRect } from "./layerCompositing";
 import { getScratchCanvas } from "./scratchCanvas";
 
 import type {
+  RenderableElementsMap,
   StaticCanvasRenderConfig,
   StaticSceneRenderConfig,
 } from "../scene/types";
 import type { StaticCanvasAppState, Zoom } from "../types";
+import type { RoughCanvas } from "roughjs/bin/canvas";
 
 const GridLineColor = {
   [THEME.LIGHT]: {
@@ -276,6 +279,177 @@ const renderLinkIcon = (
     context.restore();
   }
 };
+const getCanvasElementRenderState = (
+  element: ExcalidrawElement,
+  elementsMap: RenderableElementsMap | ElementsMap,
+  allElementsMap: NonDeletedSceneElementsMap | ElementsMap,
+  renderConfig: StaticCanvasRenderConfig,
+) =>
+  resolveElementRenderState(element, elementsMap, renderConfig, allElementsMap);
+
+const clipCanvasElementToFrame = ({
+  element,
+  renderState,
+  context,
+  elementsMap,
+  allElementsMap,
+  renderConfig,
+  appState,
+  groupsToBeAddedToFrame,
+  inFrameGroupsMap,
+}: {
+  element: NonDeletedExcalidrawElement;
+  renderState: ElementRenderState;
+  context: CanvasRenderingContext2D;
+  elementsMap: ElementsMap;
+  allElementsMap: ElementsMap;
+  renderConfig: StaticCanvasRenderConfig;
+  appState: StaticCanvasAppState;
+  groupsToBeAddedToFrame: Set<string>;
+  inFrameGroupsMap: Map<string, boolean>;
+}) => {
+  if (
+    !(element.frameId || appState.frameToHighlight?.id) ||
+    !appState.frameRendering.enabled ||
+    !appState.frameRendering.clip
+  ) {
+    return;
+  }
+  const targetFrame = getTargetFrame(element, elementsMap, appState);
+  if (!targetFrame) {
+    return;
+  }
+  const frameState = getCanvasElementRenderState(
+    targetFrame,
+    elementsMap,
+    allElementsMap,
+    renderConfig,
+  );
+  const frame = getRenderElementWithPositionOverride(
+    targetFrame,
+    frameState.offset,
+  );
+  const isTranslated = (state: ElementRenderState) =>
+    state.offset.x !== 0 || state.offset.y !== 0;
+  if (
+    (element.frameId === frame.id &&
+      (isTranslated(renderState) || isTranslated(frameState))) ||
+    shouldApplyFrameClip(
+      getRenderElementWithPositionOverride(element, renderState.offset),
+      frame,
+      appState,
+      elementsMap,
+      inFrameGroupsMap,
+    )
+  ) {
+    frameClip(frame, context, renderConfig, appState);
+  }
+};
+
+type PaintCanvasElementsConfig = {
+  elements: readonly NonDeletedExcalidrawElement[];
+  elementsMap: RenderableElementsMap;
+  allElementsMap: NonDeletedSceneElementsMap;
+  rc: RoughCanvas;
+  context: CanvasRenderingContext2D;
+  renderConfig: StaticCanvasRenderConfig;
+  appState: StaticCanvasAppState;
+  isExporting: boolean;
+  groupsToBeAddedToFrame: Set<string>;
+  inFrameGroupsMap: Map<string, boolean>;
+};
+
+/**
+ * Paints elements with the static scene semantics (bound labels, frame
+ * clipping, link icons). Shared with the interactive drag overlay so dragged
+ * elements look exactly like their static counterparts.
+ */
+export const paintCanvasElements = ({
+  elements,
+  elementsMap,
+  allElementsMap,
+  rc,
+  context,
+  renderConfig,
+  appState,
+  isExporting,
+  groupsToBeAddedToFrame,
+  inFrameGroupsMap,
+}: PaintCanvasElementsConfig) => {
+  elements
+    .filter((el) => !isIframeLikeElement(el) && !isLayerElement(el))
+    .forEach((element) => {
+      try {
+        if (
+          isTextElement(element) &&
+          element.containerId &&
+          elementsMap.has(element.containerId)
+        ) {
+          // will be rendered with the container
+          return;
+        }
+
+        context.save();
+        const boundTextElement = getBoundTextElement(element, elementsMap);
+
+        const renderState = getCanvasElementRenderState(
+          element,
+          elementsMap,
+          allElementsMap,
+          renderConfig,
+        );
+        clipCanvasElementToFrame({
+          element,
+          renderState,
+          context,
+          elementsMap,
+          allElementsMap,
+          renderConfig,
+          appState,
+          groupsToBeAddedToFrame,
+          inFrameGroupsMap,
+        });
+        renderElement(
+          element,
+          elementsMap,
+          allElementsMap,
+          rc,
+          context,
+          renderConfig,
+          appState,
+          renderState,
+        );
+
+        if (boundTextElement) {
+          renderElement(
+            boundTextElement,
+            elementsMap,
+            allElementsMap,
+            rc,
+            context,
+            renderConfig,
+            appState,
+          );
+        }
+
+        context.restore();
+
+        if (!isExporting && renderConfig.renderLinks !== false) {
+          renderLinkIcon(element, context, appState, elementsMap, renderState);
+        }
+      } catch (error: any) {
+        console.error(
+          error,
+          element.id,
+          element.x,
+          element.y,
+          element.width,
+          element.height,
+        );
+      }
+    });
+};
+
 const _renderStaticScene = ({
   canvas,
   rc,
@@ -352,121 +526,23 @@ const _renderStaticScene = ({
 
   const inFrameGroupsMap = new Map<string, boolean>();
 
-  const getRenderState = (element: ExcalidrawElement) =>
-    resolveElementRenderState(
-      element,
-      elementsMap,
-      renderConfig,
-      allElementsMap,
-    );
-
-  const clipElementToFrame = (
-    element: NonDeletedExcalidrawElement,
-    renderState: ElementRenderState,
-    context: CanvasRenderingContext2D,
-  ) => {
-    if (
-      !(element.frameId || appState.frameToHighlight?.id) ||
-      !appState.frameRendering.enabled ||
-      !appState.frameRendering.clip
-    ) {
-      return;
-    }
-    const targetFrame = getTargetFrame(element, elementsMap, appState);
-    if (!targetFrame) {
-      return;
-    }
-    const frameState = getRenderState(targetFrame);
-    const frame = getRenderElementWithPositionOverride(
-      targetFrame,
-      frameState.offset,
-    );
-    const isTranslated = (state: ElementRenderState) =>
-      state.offset.x !== 0 || state.offset.y !== 0;
-    if (
-      (element.frameId === frame.id &&
-        (isTranslated(renderState) || isTranslated(frameState))) ||
-      shouldApplyFrameClip(
-        getRenderElementWithPositionOverride(element, renderState.offset),
-        frame,
-        appState,
-        elementsMap,
-        inFrameGroupsMap,
-      )
-    ) {
-      frameClip(frame, context, renderConfig, appState);
-    }
-  };
-
   const paintElements = (
     elements: readonly NonDeletedExcalidrawElement[],
     context: CanvasRenderingContext2D,
     rc: StaticSceneRenderConfig["rc"],
-  ) => {
-    elements
-      .filter((el) => !isIframeLikeElement(el) && !isLayerElement(el))
-      .forEach((element) => {
-        try {
-          if (
-            isTextElement(element) &&
-            element.containerId &&
-            elementsMap.has(element.containerId)
-          ) {
-            // will be rendered with the container
-            return;
-          }
-
-          context.save();
-          const boundTextElement = getBoundTextElement(element, elementsMap);
-
-          const renderState = getRenderState(element);
-          clipElementToFrame(element, renderState, context);
-          renderElement(
-            element,
-            elementsMap,
-            allElementsMap,
-            rc,
-            context,
-            renderConfig,
-            appState,
-            renderState,
-          );
-
-          if (boundTextElement) {
-            renderElement(
-              boundTextElement,
-              elementsMap,
-              allElementsMap,
-              rc,
-              context,
-              renderConfig,
-              appState,
-            );
-          }
-
-          context.restore();
-
-          if (!isExporting && renderConfig.renderLinks !== false) {
-            renderLinkIcon(
-              element,
-              context,
-              appState,
-              elementsMap,
-              renderState,
-            );
-          }
-        } catch (error: any) {
-          console.error(
-            error,
-            element.id,
-            element.x,
-            element.y,
-            element.width,
-            element.height,
-          );
-        }
-      });
-  };
+  ) =>
+    paintCanvasElements({
+      elements,
+      elementsMap,
+      allElementsMap,
+      rc,
+      context,
+      renderConfig,
+      appState,
+      isExporting,
+      groupsToBeAddedToFrame,
+      inFrameGroupsMap,
+    });
 
   const layerMarkerCache = new Map<
     LayerId,
@@ -595,9 +671,24 @@ const _renderStaticScene = ({
     .filter((el) => isIframeLikeElement(el))
     .forEach((element) => {
       try {
-        const renderState = getRenderState(element);
+        const renderState = getCanvasElementRenderState(
+          element,
+          elementsMap,
+          allElementsMap,
+          renderConfig,
+        );
         context.save();
-        clipElementToFrame(element, renderState, context);
+        clipCanvasElementToFrame({
+          element,
+          renderState,
+          context,
+          elementsMap,
+          allElementsMap,
+          renderConfig,
+          appState,
+          groupsToBeAddedToFrame,
+          inFrameGroupsMap,
+        });
         renderElement(
           element,
           elementsMap,
