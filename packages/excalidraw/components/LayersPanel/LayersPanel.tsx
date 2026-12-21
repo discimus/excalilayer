@@ -8,6 +8,7 @@ import {
   createLayerMarker,
   duplicateElements,
   fixBindingsAfterDeletion,
+  getLayerChildCounts,
   getLayerChildren,
   isBaseLayerId,
   isLayerElement,
@@ -123,6 +124,12 @@ export const LayersPanel = () => {
       app.scene
         .getNonDeletedElements()
         .filter((element) => !isLayerElement(element) && !element.layerId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [app, app.scene.getSceneNonce()],
+  );
+
+  const layerChildCounts = useMemo(
+    () => getLayerChildCounts(app.scene.getElementsIncludingDeleted()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [app, app.scene.getSceneNonce()],
   );
@@ -406,10 +413,8 @@ export const LayersPanel = () => {
         <div className="layers-panel__list" role="list">
           {layers.map((layer, index) => {
             const isActive = activeLayerId === layer.id;
-            const childrenCount = getLayerChildren(
-              elements,
-              layer.id as LayerId,
-            ).length;
+            const childrenCount =
+              layerChildCounts.get(layer.id as LayerId) ?? 0;
             return (
               <div
                 key={layer.id}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import React from "react";
 
@@ -6,6 +6,13 @@ import clsx from "clsx";
 
 import { getFeatureFlag } from "@excalidraw/common";
 import { clamp } from "@excalidraw/math";
+
+import type { Bounds } from "@excalidraw/common";
+import type {
+  NonDeletedExcalidrawElement,
+  NonDeletedSceneElementsMap,
+  Theme,
+} from "@excalidraw/element/types";
 
 import { t } from "../../i18n";
 import { withBatchedUpdates } from "../../reactUtils";
@@ -32,11 +39,19 @@ import { useMinimapZoomPreference } from "./state";
 
 import "./MiniMap.scss";
 
-import type { ScenePoint } from "./helpers";
+import type { MiniMapTransform, ScenePoint } from "./helpers";
 
 const MINIMAP_WIDTH = 220;
 const MINIMAP_HEIGHT = 150;
 const MINIMAP_PADDING = 8;
+
+type MiniMapSceneSnapshot = {
+  nonce: number | undefined;
+  elements: NonDeletedExcalidrawElement[];
+  elementsMap: NonDeletedSceneElementsMap;
+  bounds: Bounds | null;
+  transform: MiniMapTransform | null;
+};
 
 type DragState =
   | { pointerId: number; mode: "follow-pointer" }
@@ -48,15 +63,76 @@ type DragState =
       startCenter: ScenePoint;
     };
 
+const MiniMapSnapshot = memo(
+  ({
+    app,
+    elements,
+    elementsMap,
+    transform,
+    theme,
+  }: {
+    app: ReturnType<typeof useApp>;
+    elements: readonly NonDeletedExcalidrawElement[];
+    elementsMap: NonDeletedSceneElementsMap;
+    transform: MiniMapTransform;
+    theme: Theme;
+  }) => {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+
+    useEffect(() => {
+      const canvas = canvasRef.current;
+      if (!canvas) {
+        return;
+      }
+
+      const dpr = app.ownerWindow.devicePixelRatio || 1;
+      const width = Math.round(MINIMAP_WIDTH * dpr);
+      const height = Math.round(MINIMAP_HEIGHT * dpr);
+      if (canvas.width !== width) {
+        canvas.width = width;
+      }
+      if (canvas.height !== height) {
+        canvas.height = height;
+      }
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return;
+      }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.filter = "none";
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(dpr, dpr);
+
+      renderMiniMapElements({
+        ctx,
+        elements,
+        elementsMap,
+        transform,
+        theme,
+      });
+    }, [app, elements, elementsMap, theme, transform]);
+
+    return (
+      <canvas ref={canvasRef} className="minimap__canvas" aria-hidden="true" />
+    );
+  },
+);
+
+MiniMapSnapshot.displayName = "MiniMapSnapshot";
+
 export const MiniMap = () => {
   const app = useApp();
   const appState = useExcalidrawAppState();
   const editorInterface = useEditorInterface();
   const [minimapZoomEnabled] = useMinimapZoomPreference();
   const [collapsed, setCollapsed] = useState(false);
-  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const sceneSnapshotRef = useRef<MiniMapSceneSnapshot | null>(null);
 
   const centerAnimator = useMemo(
     () =>
@@ -79,7 +155,6 @@ export const MiniMap = () => {
   useEffect(() => () => centerAnimator.dispose(), [centerAnimator]);
 
   const sceneNonce = app.scene.getSceneNonce();
-  const elementsMap = app.scene.getNonDeletedElementsMap();
   const isActivelyEditing = !!(
     appState.newElement ||
     appState.multiElement ||
@@ -87,26 +162,29 @@ export const MiniMap = () => {
     appState.resizingElement
   );
 
-  const elements = useMemo(
-    () =>
-      getMiniMapElements(
-        app.scene.getNonDeletedElements(),
-        app.scene.getNonDeletedElementsMap(),
-      ),
-    // `sceneNonce` is the invalidation key for element content.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [app, sceneNonce],
-  );
+  // Keep the snapshot frozen while editing (especially while dragging, when
+  // sceneNonce changes every frame) and rebuild once the gesture settles.
+  const sceneSnapshot = useMemo(() => {
+    const cached = sceneSnapshotRef.current;
+    if (
+      cached &&
+      (isActivelyEditing || collapsed || cached.nonce === sceneNonce)
+    ) {
+      return cached;
+    }
 
-  const bounds = useMemo(
-    () => getMiniMapBounds(elements, elementsMap),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [elements, elementsMap, sceneNonce],
-  );
-
-  const transform = useMemo(
-    () =>
-      bounds
+    const elementsMap = app.scene.getNonDeletedElementsMap();
+    const elements = getMiniMapElements(
+      app.scene.getNonDeletedElements(),
+      elementsMap,
+    );
+    const bounds = getMiniMapBounds(elements, elementsMap);
+    const next: MiniMapSceneSnapshot = {
+      nonce: sceneNonce,
+      elements,
+      elementsMap,
+      bounds,
+      transform: bounds
         ? getMiniMapTransform({
             bounds,
             width: MINIMAP_WIDTH,
@@ -114,58 +192,12 @@ export const MiniMap = () => {
             padding: MINIMAP_PADDING,
           })
         : null,
-    [bounds],
-  );
+    };
+    sceneSnapshotRef.current = next;
+    return next;
+  }, [app, collapsed, isActivelyEditing, sceneNonce]);
 
-  useEffect(() => {
-    if (collapsed) {
-      return;
-    }
-
-    if (!bounds || !transform) {
-      setSnapshotUrl(null);
-      return;
-    }
-
-    if (isActivelyEditing) {
-      return;
-    }
-
-    const canvas = app.ownerDocument.createElement("canvas");
-    const dpr = app.ownerWindow.devicePixelRatio || 1;
-    canvas.width = Math.round(MINIMAP_WIDTH * dpr);
-    canvas.height = Math.round(MINIMAP_HEIGHT * dpr);
-
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
-
-    ctx.scale(dpr, dpr);
-    renderMiniMapElements({
-      ctx,
-      elements,
-      elementsMap,
-      transform,
-      theme: appState.theme,
-    });
-
-    try {
-      setSnapshotUrl(canvas.toDataURL());
-    } catch {
-      // Canvas serialization can fail in restricted environments; keep the
-      // previous snapshot rather than breaking the editor.
-    }
-  }, [
-    app,
-    appState.theme,
-    bounds,
-    collapsed,
-    elements,
-    elementsMap,
-    isActivelyEditing,
-    transform,
-  ]);
+  const { bounds, transform, elements, elementsMap } = sceneSnapshot;
 
   const getScenePointAt = useCallback(
     (clientX: number, clientY: number): ScenePoint | null => {
@@ -447,13 +479,13 @@ export const MiniMap = () => {
         onPointerUp={stopDragging}
         onPointerCancel={stopDragging}
       >
-        {snapshotUrl && (
-          <img
-            className="minimap__canvas"
-            src={snapshotUrl}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
+        {bounds && transform && (
+          <MiniMapSnapshot
+            app={app}
+            elements={elements}
+            elementsMap={elementsMap}
+            transform={transform}
+            theme={appState.theme}
           />
         )}
 

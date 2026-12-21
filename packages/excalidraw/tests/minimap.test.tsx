@@ -570,6 +570,89 @@ describe("minimap UI", () => {
     reseed(7);
   });
 
+  it("draws the snapshot into an in-DOM canvas and defers redraws while dragging", async () => {
+    await render(<Excalidraw />);
+
+    const rectangle = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      backgroundColor: "#ffffff",
+    });
+    act(() => {
+      h.app.updateScene({ elements: [rectangle] });
+      h.app.setState({
+        width: 800,
+        height: 600,
+        offsetLeft: 0,
+        offsetTop: 0,
+      });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector("canvas.minimap__canvas")).not.toBeNull();
+    });
+
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "canvas.minimap__canvas",
+    )!;
+    expect(document.querySelector("img.minimap__canvas")).toBeNull();
+
+    const getContext = vi.spyOn(canvas, "getContext");
+    act(() => {
+      h.app.setState({ selectedElementsAreBeingDragged: true });
+      h.app.updateScene({ elements: [{ ...rectangle, x: 100 }] });
+    });
+    expect(getContext).not.toHaveBeenCalled();
+
+    act(() => {
+      h.app.setState({ selectedElementsAreBeingDragged: false });
+    });
+    await waitFor(() => {
+      expect(getContext).toHaveBeenCalled();
+    });
+  });
+
+  it("redraws the snapshot when the theme changes", async () => {
+    await render(<Excalidraw />);
+
+    const rectangle = API.createElement({
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      backgroundColor: "#ffffff",
+    });
+    act(() => {
+      h.app.updateScene({ elements: [rectangle] });
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector(".minimap__canvas")).not.toBeNull();
+    });
+    const canvas =
+      document.querySelector<HTMLCanvasElement>(".minimap__canvas")!;
+    const getContext = vi.spyOn(canvas, "getContext");
+
+    act(() => {
+      h.app.setState({ theme: THEME.DARK });
+    });
+    await waitFor(() => {
+      expect(getContext).toHaveBeenCalledTimes(1);
+    });
+
+    getContext.mockClear();
+    act(() => {
+      h.app.setState({ theme: THEME.LIGHT });
+    });
+    await waitFor(() => {
+      expect(getContext).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("renders, collapses and expands", async () => {
     await render(<Excalidraw />);
 

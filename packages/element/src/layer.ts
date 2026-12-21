@@ -1,5 +1,3 @@
-import { arrayToMap } from "@excalidraw/common";
-
 import { newLayerElement } from "./newElement";
 
 import { isLayerElement } from "./typeChecks";
@@ -121,11 +119,21 @@ export const isElementInteractable = (
   );
 };
 
+function* iterateElements(
+  elements: ElementsMapOrArray,
+): Generator<ExcalidrawElement> {
+  if (Array.isArray(elements)) {
+    yield* elements;
+    return;
+  }
+  yield* (elements as Readonly<ElementsMap>).values();
+}
+
 export const getLayers = (
   elements: ElementsMapOrArray,
 ): ExcalidrawLayerElement[] => {
   const layers: ExcalidrawLayerElement[] = [];
-  for (const element of arrayToMap(elements).values()) {
+  for (const element of iterateElements(elements)) {
     if (isLayerElement(element) && !element.isDeleted) {
       layers.push(element as ExcalidrawLayerElement);
     }
@@ -144,7 +152,7 @@ export const getLayerChildren = (
   opts?: { includeDeleted?: boolean },
 ): ExcalidrawElement[] => {
   const children: ExcalidrawElement[] = [];
-  for (const element of arrayToMap(elements).values()) {
+  for (const element of iterateElements(elements)) {
     if (isLayerElement(element)) {
       continue;
     }
@@ -157,6 +165,28 @@ export const getLayerChildren = (
     children.push(element);
   }
   return children;
+};
+
+/**
+ * Counts non-deleted (by default) children per layer in a single pass over the
+ * scene, avoiding a full scan per layer when rendering layer lists.
+ */
+export const getLayerChildCounts = (
+  elements: ElementsMapOrArray,
+  opts?: { includeDeleted?: boolean },
+): Map<LayerId, number> => {
+  const counts = new Map<LayerId, number>();
+  for (const element of iterateElements(elements)) {
+    if (isLayerElement(element)) {
+      continue;
+    }
+    if (!opts?.includeDeleted && element.isDeleted) {
+      continue;
+    }
+    const layerId = getElementLayerId(element);
+    counts.set(layerId, (counts.get(layerId) ?? 0) + 1);
+  }
+  return counts;
 };
 
 export const getLayerChildrenInsertionIndex = (

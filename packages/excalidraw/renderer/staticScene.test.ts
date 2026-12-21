@@ -52,6 +52,69 @@ const renderLayer = (
 };
 
 describe("static scene layer compositing", () => {
+  it("composites only the layer's visible bounds", () => {
+    const layer = newLayerElement({ name: "Layer 1", opacity: 0.5 });
+    const rectangle = newElement({
+      type: "rectangle",
+      x: 100,
+      y: 100,
+      width: 100,
+      height: 100,
+      backgroundColor: "#ffffff",
+      layerId: layer.id as any,
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = 1000;
+    canvas.height = 1000;
+    const context = canvas.getContext("2d")!;
+    const drawImage = vi.spyOn(context, "drawImage");
+    const elements = [rectangle, layer];
+    const elementsMap = arrayToMap(elements);
+
+    renderStaticScene({
+      canvas,
+      rc: rough.canvas(canvas),
+      elementsMap: elementsMap as any,
+      allElementsMap: elementsMap as any,
+      visibleElements: elements as NonDeletedExcalidrawElement[],
+      scale: 1,
+      appState: {
+        ...getDefaultAppState(),
+        width: 1000,
+        height: 1000,
+        offsetLeft: 0,
+        offsetTop: 0,
+        scrollX: 0,
+        scrollY: 0,
+        viewBackgroundColor: "#ffffff",
+        shouldCacheIgnoreZoom: false,
+      },
+      renderConfig: {
+        canvasBackgroundColor: "#ffffff",
+        imageCache: new Map(),
+        renderGrid: false,
+        isExporting: true,
+        embedsValidationStatus: new Map(),
+        elementsPendingErasure: new Set(),
+        pendingFlowchartNodes: null,
+        theme: "light",
+      } as StaticCanvasRenderConfig,
+    });
+
+    // rectangle bounds (100..200) + 20 padding + 20 extra padding
+    expect(drawImage).toHaveBeenCalledWith(
+      expect.any(HTMLCanvasElement),
+      60,
+      60,
+      180,
+      180,
+      60,
+      60,
+      180,
+      180,
+    );
+  });
+
   it("reuses the layer scratch canvas across renders", () => {
     const layer = newLayerElement({ name: "Layer 1", opacity: 0.5 });
     const rectangle = newElement({

@@ -4,6 +4,7 @@ import {
   BASE_LAYER_ID,
   getElementLayerId,
   getLayerBlockRange,
+  getLayerChildCounts,
   getLayerChildren,
   getLayers,
   getNextLayerName,
@@ -144,6 +145,30 @@ describe("layers", () => {
     expect(
       getLayerChildren(moved!, layerA.id as LayerId).map((el) => el.id),
     ).toEqual([a1.id]);
+  });
+
+  it("counts children per layer in one pass", () => {
+    const layerA = createLayer("A");
+    const layerB = createLayer("B");
+    const a1 = createRectangle({ layerId: layerA.id as LayerId });
+    const a2 = createRectangle({ layerId: layerA.id as LayerId });
+    const deletedA = {
+      ...createRectangle({ layerId: layerA.id as LayerId }),
+      isDeleted: true,
+    };
+    const b1 = createRectangle({ layerId: layerB.id as LayerId });
+    const legacy = createRectangle();
+    const elements = [a1, a2, deletedA, layerA, b1, layerB, legacy];
+
+    const counts = getLayerChildCounts(elements);
+    expect(counts.get(layerA.id as LayerId)).toBe(2);
+    expect(counts.get(layerB.id as LayerId)).toBe(1);
+    expect(counts.get(BASE_LAYER_ID)).toBe(1);
+
+    const countsWithDeleted = getLayerChildCounts(elements, {
+      includeDeleted: true,
+    });
+    expect(countsWithDeleted.get(layerA.id as LayerId)).toBe(3);
   });
 
   it("normalizes opacity and blend mode", () => {

@@ -50,6 +50,7 @@ import {
   getNormalizedCanvasDimensions,
   snapScrollToDevicePixels,
 } from "./helpers";
+import { getLayerCompositeRect } from "./layerCompositing";
 import { getScratchCanvas } from "./scratchCanvas";
 
 import type {
@@ -467,13 +468,22 @@ const _renderStaticScene = ({
       });
   };
 
+  const layerMarkerCache = new Map<
+    LayerId,
+    ReturnType<typeof getLayerMarker>
+  >();
+  const resolveLayerMarker = (layerId: LayerId) => {
+    if (!layerMarkerCache.has(layerId)) {
+      layerMarkerCache.set(layerId, getLayerMarker(layerId, elementsMap));
+    }
+    return layerMarkerCache.get(layerId) ?? null;
+  };
+
   // Group by layer so layer opacity/blend can be composited as a whole. This
   // is what makes overlapping elements within a layer composite correctly
   // (applying opacity per element would double-darken overlaps).
   const hasLayerCompositing = visibleElements.some((element) => {
-    const layer = element.layerId
-      ? getLayerMarker(element.layerId, elementsMap)
-      : null;
+    const layer = element.layerId ? resolveLayerMarker(element.layerId) : null;
     return (
       !!layer &&
       !layer.isDeleted &&
@@ -504,7 +514,7 @@ const _renderStaticScene = ({
     let scratch: ReturnType<typeof getScratchCanvas> | undefined;
 
     for (const [layerId, layerElements] of layerBuckets) {
-      const layer = layerId ? getLayerMarker(layerId, elementsMap) : null;
+      const layer = layerId ? resolveLayerMarker(layerId) : null;
       const effectiveLayer = layer && !layer.isDeleted ? layer : null;
       const opacity = effectiveLayer ? effectiveLayer.opacity : 1;
       const blendMode = effectiveLayer?.blendMode ?? "source-over";
@@ -518,16 +528,44 @@ const _renderStaticScene = ({
         continue;
       }
 
+      // Render overrides may position elements outside their own bounds, so
+      // fall back to compositing the full canvas in that case.
+      const compositeRect = renderConfig.elementRenderOverrides
+        ? {
+            x: 0,
+            y: 0,
+            width: canvas.width,
+            height: canvas.height,
+          }
+        : getLayerCompositeRect({
+            elements: layerElements,
+            elementsMap,
+            scrollX: appState.scrollX,
+            scrollY: appState.scrollY,
+            zoom: appState.zoom.value,
+            scale,
+            canvasWidth: canvas.width,
+            canvasHeight: canvas.height,
+          });
+      if (!compositeRect) {
+        continue;
+      }
+
       scratch ??= getScratchCanvas(canvas);
       const layerContext = scratch.context;
-      // Reset and clear the reusable scratch bitmap before painting the layer.
-      // The bitmap is reused across frames and layers, so restore the drawing
-      // state a fresh canvas would have started with.
+      // Reset and clear the reusable scratch bitmap inside the layer region
+      // before painting it. The bitmap is reused across frames and layers, so
+      // restore the drawing state a fresh canvas would have started with.
       layerContext.setTransform(1, 0, 0, 1, 0, 0);
       layerContext.globalAlpha = 1;
       layerContext.globalCompositeOperation = "source-over";
       layerContext.filter = "none";
-      layerContext.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
+      layerContext.clearRect(
+        compositeRect.x,
+        compositeRect.y,
+        compositeRect.width,
+        compositeRect.height,
+      );
       layerContext.scale(scale, scale);
       layerContext.scale(appState.zoom.value, appState.zoom.value);
 
@@ -537,7 +575,17 @@ const _renderStaticScene = ({
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.globalAlpha = opacity;
       context.globalCompositeOperation = blendMode;
-      context.drawImage(scratch.canvas, 0, 0);
+      context.drawImage(
+        scratch.canvas,
+        compositeRect.x,
+        compositeRect.y,
+        compositeRect.width,
+        compositeRect.height,
+        compositeRect.x,
+        compositeRect.y,
+        compositeRect.width,
+        compositeRect.height,
+      );
       context.restore();
     }
   }
