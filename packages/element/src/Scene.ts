@@ -143,8 +143,36 @@ export class Scene {
    */
   private sceneNonce: number | undefined;
 
+  /**
+   * Depth of `batchUpdates` nesting currently on the stack. While > 0, any
+   * `triggerUpdate` is coalesced into a single update emitted when the outermost
+   * batch completes. This keeps gestures that mutate many elements per frame
+   * (e.g. dragging a selection) from firing one update — and one render
+   * invalidation — per element.
+   */
+  private batchDepth = 0;
+  private batchUpdatePending = false;
+
   getSceneNonce() {
     return this.sceneNonce;
+  }
+
+  /**
+   * Runs `callback` with scene updates coalesced: updates triggered inside are
+   * deferred to a single `triggerUpdate` after the callback returns. Nesting is
+   * supported; only the outermost batch emits the update.
+   */
+  public batchUpdates(callback: () => void) {
+    this.batchDepth++;
+    try {
+      callback();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0 && this.batchUpdatePending) {
+        this.batchUpdatePending = false;
+        this.triggerUpdate();
+      }
+    }
   }
 
   getNonDeletedElementsMap() {
@@ -318,6 +346,11 @@ export class Scene {
   }
 
   triggerUpdate() {
+    if (this.batchDepth > 0) {
+      this.batchUpdatePending = true;
+      return;
+    }
+
     this.sceneNonce = randomInteger();
 
     for (const callback of Array.from(this.callbacks)) {

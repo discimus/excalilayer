@@ -47,6 +47,32 @@ export const dragSelectedElements = (
   },
   gridSize: NullableGridSize,
 ) => {
+  // Coalesce the many per-element mutations into a single scene update per
+  // frame, so dragging a large selection doesn't trigger one render
+  // invalidation (and one `setState`) per element.
+  scene.batchUpdates(() => {
+    _dragSelectedElements(
+      pointerDownState,
+      _selectedElements,
+      offset,
+      scene,
+      snapOffset,
+      gridSize,
+    );
+  });
+};
+
+const _dragSelectedElements = (
+  pointerDownState: PointerDownState,
+  _selectedElements: NonDeletedExcalidrawElement[],
+  offset: { x: number; y: number },
+  scene: Scene,
+  snapOffset: {
+    x: number;
+    y: number;
+  },
+  gridSize: NullableGridSize,
+) => {
   if (
     _selectedElements.length === 1 &&
     isElbowArrow(_selectedElements[0]) &&

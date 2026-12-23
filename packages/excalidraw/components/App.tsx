@@ -4383,7 +4383,12 @@ class App extends React.Component<AppProps, AppState> {
 
     this.appStateObserver.flush(prevState);
 
-    this.updateEmbeddables();
+    // Embeddables can't change while a drag is in progress, and the scan below
+    // is O(scene). Skipping it during drag removes a full pass over the scene
+    // on every drag frame.
+    if (!this.state.selectedElementsAreBeingDragged) {
+      this.updateEmbeddables();
+    }
     const elements = this.scene.getElementsIncludingDeleted();
     const elementsMap = this.scene.getElementsMapIncludingDeleted();
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 
 import {
   isShallowEqual,
@@ -91,7 +91,11 @@ const InteractiveCanvas = (props: InteractiveCanvasProps) => {
   const isComponentMounted = useRef(false);
   const rendererParams = useRef(null as InteractiveSceneRenderConfig | null);
 
-  useEffect(() => {
+  // Runs the draw in a layout effect (before paint) rather than a passive
+  // effect (after paint), so the dragged elements land on the canvas in the
+  // same paint as the pointer move. This removes a full frame of trailing lag
+  // when dragging.
+  useLayoutEffect(() => {
     if (!isComponentMounted.current) {
       isComponentMounted.current = true;
       return;
