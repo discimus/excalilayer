@@ -1,6 +1,5 @@
 import Trans from "@excalidraw/excalidraw/components/Trans";
 import { t } from "@excalidraw/excalidraw/i18n";
-import * as Sentry from "@sentry/browser";
 import React from "react";
 
 interface TopErrorBoundaryState {
@@ -33,15 +32,19 @@ export class TopErrorBoundary extends React.Component<
       }
     }
 
-    Sentry.withScope((scope) => {
-      scope.setExtras(errorInfo);
-      const eventId = Sentry.captureException(error);
+    // Sentry SDK is loaded lazily (see index.tsx); error reporting is rare, so
+    // deferring the import keeps it out of the initial bundle.
+    import("@sentry/browser").then((Sentry) => {
+      Sentry.withScope((scope) => {
+        scope.setExtras(errorInfo);
+        const eventId = Sentry.captureException(error);
 
-      this.setState((state) => ({
-        hasError: true,
-        sentryEventId: eventId,
-        localStorage: JSON.stringify(_localStorage),
-      }));
+        this.setState((state) => ({
+          hasError: true,
+          sentryEventId: eventId,
+          localStorage: JSON.stringify(_localStorage),
+        }));
+      });
     });
   }
 

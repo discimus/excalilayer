@@ -1,5 +1,4 @@
 import React from "react";
-import { uploadBytes, ref } from "firebase/storage";
 import { nanoid } from "nanoid";
 
 import { trackEvent } from "@excalidraw/excalidraw/analytics";
@@ -36,6 +35,7 @@ export const exportToExcalidrawPlus = async (
   name: string,
 ) => {
   const storage = await loadFirebaseStorage();
+  const { ref, uploadBytes } = await import("firebase/storage");
 
   const id = `${nanoid(12)}`;
 

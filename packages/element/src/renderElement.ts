@@ -720,6 +720,16 @@ const generateElementWithCanvas = (
       return null;
     }
 
+    // Release the previous bitmap's backing store eagerly when replacing it.
+    // These bitmaps are sized to element × zoom × devicePixelRatio and can be
+    // several MB each on HiDPI displays; leaving the old canvas for GC keeps
+    // its GPU memory pinned until a collection runs, which over a long session
+    // of zooming/theme-switching accumulates into high, "sticky" GPU usage.
+    if (prevElementWithCanvas) {
+      prevElementWithCanvas.canvas.width = 0;
+      prevElementWithCanvas.canvas.height = 0;
+    }
+
     elementWithCanvasCache.set(element, elementWithCanvas);
 
     return elementWithCanvas;

@@ -26,7 +26,10 @@ import {
   get,
 } from "idb-keyval";
 
-import { getNonDeletedElements } from "@excalidraw/element";
+import {
+  getNonDeletedElements,
+  hashElementsVersion,
+} from "@excalidraw/element";
 
 import type { LibraryPersistedData } from "@excalidraw/excalidraw/data/library";
 import type { ImportedDataState } from "@excalidraw/excalidraw/data/types";
@@ -70,6 +73,17 @@ class LocalFileManager extends FileManager {
   };
 }
 
+/**
+ * Signature of the last data state written to localStorage. Used to skip the
+ * (potentially expensive) `JSON.stringify` of a large element set when neither
+ * the document nor the persisted appState changed since the last save — e.g.
+ * when `onChange` fires for ephemeral pointer/cursor/hover state.
+ */
+const lastSavedDataState = {
+  elementsVersion: -1,
+  appStateJson: "",
+};
+
 const saveDataStateToLocalStorage = (
   elements: readonly ExcalidrawElement[],
   appState: AppState,
@@ -87,15 +101,28 @@ const saveDataStateToLocalStorage = (
       _appState.openSidebar = null;
     }
 
+    // `hashElementsVersion` is a cheap O(n) numeric hash over elements'
+    // `versionNonce`, far cheaper than serializing the whole scene. Compare
+    // it (plus the persisted appState) against the previous save to avoid
+    // redundant writes to localStorage.
+    const elementsVersion = hashElementsVersion(elements);
+    const appStateJson = JSON.stringify(_appState);
+
+    if (
+      lastSavedDataState.elementsVersion === elementsVersion &&
+      lastSavedDataState.appStateJson === appStateJson
+    ) {
+      return;
+    }
+
     localStorage.setItem(
       STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS,
       JSON.stringify(getNonDeletedElements(elements)),
     );
-    localStorage.setItem(
-      STORAGE_KEYS.LOCAL_STORAGE_APP_STATE,
-      JSON.stringify(_appState),
-    );
+    localStorage.setItem(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE, appStateJson);
     updateBrowserStateVersion(STORAGE_KEYS.VERSION_DATA_STATE);
+    lastSavedDataState.elementsVersion = elementsVersion;
+    lastSavedDataState.appStateJson = appStateJson;
     if (localStorageQuotaExceeded) {
       appJotaiStore.set(localStorageQuotaExceededAtom, false);
     }

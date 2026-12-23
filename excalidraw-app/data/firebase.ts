@@ -7,15 +7,6 @@ import {
 } from "@excalidraw/excalidraw/data/encryption";
 import { restoreElements } from "@excalidraw/excalidraw/data/restore";
 import { getSceneVersion } from "@excalidraw/element";
-import { initializeApp } from "firebase/app";
-import {
-  getFirestore,
-  doc,
-  getDoc,
-  runTransaction,
-  Bytes,
-} from "firebase/firestore";
-import { getStorage, ref, uploadBytes } from "firebase/storage";
 
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
 import type {
@@ -33,6 +24,10 @@ import type {
 import { FILE_CACHE_MAX_AGE_SEC } from "../app_constants";
 
 import { getSyncableElements } from ".";
+
+import type { FirebaseStorage } from "firebase/storage";
+import type { Bytes, Firestore } from "firebase/firestore";
+import type { FirebaseApp } from "firebase/app";
 
 import type { SyncableExcalidrawElement } from ".";
 import type Portal from "../collab/Portal";
@@ -53,27 +48,33 @@ try {
   FIREBASE_CONFIG = {};
 }
 
-let firebaseApp: ReturnType<typeof initializeApp> | null = null;
-let firestore: ReturnType<typeof getFirestore> | null = null;
-let firebaseStorage: ReturnType<typeof getStorage> | null = null;
+let firebaseApp: FirebaseApp | null = null;
+let firestore: Firestore | null = null;
+let firebaseStorage: FirebaseStorage | null = null;
 
-const _initializeFirebase = () => {
+// Firebase SDK modules are loaded lazily: collaboration and the Excalidraw+
+// export are the only consumers, and keeping ~hundreds of KB out of the initial
+// bundle matters for local/self-hosted users who never touch either.
+const _initializeFirebase = async () => {
   if (!firebaseApp) {
+    const { initializeApp } = await import("firebase/app");
     firebaseApp = initializeApp(FIREBASE_CONFIG);
   }
   return firebaseApp;
 };
 
-const _getFirestore = () => {
+const _getFirestore = async () => {
   if (!firestore) {
-    firestore = getFirestore(_initializeFirebase());
+    const { getFirestore } = await import("firebase/firestore");
+    firestore = getFirestore(await _initializeFirebase());
   }
   return firestore;
 };
 
-const _getStorage = () => {
+const _getStorage = async () => {
   if (!firebaseStorage) {
-    firebaseStorage = getStorage(_initializeFirebase());
+    const { getStorage } = await import("firebase/storage");
+    firebaseStorage = getStorage(await _initializeFirebase());
   }
   return firebaseStorage;
 };
@@ -81,7 +82,7 @@ const _getStorage = () => {
 // -----------------------------------------------------------------------------
 
 export const loadFirebaseStorage = async () => {
-  return _getStorage();
+  return await _getStorage();
 };
 
 type FirebaseStoredScene = {
@@ -149,6 +150,7 @@ export const saveFilesToFirebase = async ({
   prefix: string;
   files: { id: FileId; buffer: Uint8Array }[];
 }) => {
+  const { ref, uploadBytes } = await import("firebase/storage");
   const storage = await loadFirebaseStorage();
 
   const erroredFiles: FileId[] = [];
@@ -177,6 +179,7 @@ const createFirebaseSceneDocument = async (
 ) => {
   const sceneVersion = getSceneVersion(elements);
   const { ciphertext, iv } = await encryptElements(roomKey, elements);
+  const { Bytes } = await import("firebase/firestore");
   return {
     sceneVersion,
     ciphertext: Bytes.fromUint8Array(new Uint8Array(ciphertext)),
@@ -200,7 +203,8 @@ export const saveToFirebase = async (
     return null;
   }
 
-  const firestore = _getFirestore();
+  const { doc, runTransaction } = await import("firebase/firestore");
+  const firestore = await _getFirestore();
   const docRef = doc(firestore, "scenes", roomId);
 
   const storedScene = await runTransaction(firestore, async (transaction) => {
@@ -251,7 +255,8 @@ export const loadFromFirebase = async (
   roomKey: string,
   socket: Socket | null,
 ): Promise<readonly SyncableExcalidrawElement[] | null> => {
-  const firestore = _getFirestore();
+  const { doc, getDoc } = await import("firebase/firestore");
+  const firestore = await _getFirestore();
   const docRef = doc(firestore, "scenes", roomId);
   const docSnap = await getDoc(docRef);
   if (!docSnap.exists()) {

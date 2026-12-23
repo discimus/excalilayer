@@ -80,6 +80,15 @@ export class HistoryDelta extends StoreDelta {
   }
 }
 
+/**
+ * Maximum number of entries retained per history stack (undo/redo).
+ *
+ * Unbounded growth of retained deltas over a long session is a memory leak in
+ * practice: every delta holds a deep copy of the changed elements. Capping the
+ * stack bounds memory while still offering a very deep undo history.
+ */
+export const HISTORY_LIMIT = 500;
+
 export class HistoryChangedEvent {
   constructor(
     public readonly isUndoStackEmpty: boolean = true,
@@ -123,6 +132,10 @@ export class History {
     const historyDelta = HistoryDelta.inverse(delta);
 
     this.undoStack.push(historyDelta);
+
+    if (this.undoStack.length > HISTORY_LIMIT) {
+      this.undoStack.splice(0, this.undoStack.length - HISTORY_LIMIT);
+    }
 
     if (!historyDelta.elements.isEmpty()) {
       // don't reset redo stack on local appState changes,
@@ -244,6 +257,10 @@ export class History {
 
   private static push(stack: HistoryDelta[], entry: HistoryDelta) {
     const inversedEntry = HistoryDelta.inverse(entry);
-    return stack.push(inversedEntry);
+    stack.push(inversedEntry);
+    if (stack.length > HISTORY_LIMIT) {
+      stack.splice(0, stack.length - HISTORY_LIMIT);
+    }
+    return stack.length;
   }
 }
